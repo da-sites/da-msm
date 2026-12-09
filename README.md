@@ -312,20 +312,25 @@ Each environment deploys as a separate worker with its own `workers.dev` endpoin
 
 ## Code Layout
 
+Modeled on [helix-api-service](https://github.com/adobe/helix-api-service): a tree router, one
+directory per feature with a `handler.js`, and a `(context, info)` handler signature.
+
 ```
 src/
-  index.js            worker entry: route table, error boundary
-  router.js           tiny method + pattern router (:param, *wildcard)
-  routes/             one handler per route
-    content.js        /{org}/{site}/{path}: satellite fetch, inheritance, redirects merge
+  index.js            worker entry: route table, catch-all wrapper
+  router/             tree router (literal > :variable > * wildcard)
+  content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing
   inheritance/        MSM config lookup, ancestor chain, sheet merge
-  lib/                shared helpers: http, response cache, image auth
+  support/            context, RequestInfo, StatusCodeError
+  wrappers/           catch-all: exceptions become responses
+  lib/                http, response cache, image auth, settings
 ```
 
-Routes match in registration order in `createRouter()` (`src/index.js`). Register specific
-routes (for example `/egress`) before the catch-all `/:org/:site/*path` content route.
-A handler receives `{ request, env, execCtx, url, params }` and returns a `Response`. An error
-it throws becomes a logged `500`.
+Register routes in `src/index.js`. Literal segments win over variables, so a specific route such
+as `/egress` takes precedence over the `/:org/:site/*` content route. A handler is
+`(context, info) => Response`. `context` holds `env`, `settings`, `log`, `execCtx`. `info` holds
+`request`, `org`, `site`, `path` and `queryString`. A `StatusCodeError` becomes that status; any
+other error becomes a logged `500`.
 
 ## Development
 
@@ -338,7 +343,7 @@ npm install
 # Start local development server
 npm run dev
 
-# Lint and test (c8 coverage thresholds in .nycrc.json)
+# Lint and test (mocha + nock, 100% c8 coverage enforced)
 npm run lint
 npm test
 

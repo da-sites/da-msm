@@ -1,46 +1,71 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
-import worker from '../src/index.js';
+import worker, { main, router } from '../src/index.js';
+import { createContext } from '../src/support/context.js';
 import {
-  env, execCtx, installCache, msmConfig, request, restoreGlobals, stubFetch,
-} from './helpers.js';
+  content, env, execCtx, installCache, mockMsmConfig, request, setup, teardown,
+} from './utils.js';
 
 describe('worker', () => {
-  afterEach(restoreGlobals);
+  beforeEach(setup);
+  afterEach(() => {
+    sinon.restore();
+    teardown();
+  });
 
-  it('inherits from a base site through the router', async () => {
+  it('routes /{org}/{site}/{path} to the content handler', async () => {
     installCache();
-    stubFetch((url) => {
-      if (url === 'https://admin.da.live/config/idx/') return msmConfig([{ base: 'base', satellite: 'sat' }]);
-      if (url.endsWith('/idx/sat/page')) return new Response('', { status: 404 });
-      return new Response('base content', { headers: { 'Content-Type': 'text/html' } });
-    });
-    const ctx = execCtx();
-    const res = await worker.fetch(request('/idx/sat/page'), env(), ctx);
-    await Promise.all(ctx.pending);
+    mockMsmConfig('idx', [{ base: 'base', satellite: 'sat' }]);
+    content()
+      .get('/idx/sat/page').reply(404)
+      .get('/idx/base/page')
+      .reply(200, 'base content', { 'Content-Type': 'text/html' });
+    const exec = execCtx();
+    const res = await worker.fetch(request('/idx/sat/page'), env(), exec);
+    await Promise.all(exec.pending);
     assert.equal(res.status, 200);
     assert.equal(await res.text(), 'base content');
     assert.equal(res.headers.get('x-html2md-img-src'), 'content.da.live');
   });
 
+  it('routes /{org}/{site} to the site root', async () => {
+    installCache();
+    mockMsmConfig('idy', []);
+    content().get('/idy/sat/').reply(200, 'root');
+    const res = await worker.fetch(request('/idy/sat'), env(), execCtx());
+    assert.equal(await res.text(), 'root');
+  });
+
+  it('names the content route', () => {
+    assert.equal(router.match('/o/s/p').variables.route, 'content');
+  });
+
   it('returns 404 for paths that match no route', async () => {
-    const fetchStub = stubFetch(() => assert.fail('no fetch expected'));
     const responses = await Promise.all(
       ['/', '/org', '/org/'].map((path) => worker.fetch(request(path), env(), execCtx())),
     );
     assert.deepEqual(responses.map((r) => r.status), [404, 404, 404]);
-    assert.equal(fetchStub.length, 0);
   });
 
   it('turns unhandled errors into a 500', async () => {
     installCache();
-    sinon.stub(console, 'error');
-    stubFetch(() => {
-      throw new Error('boom');
-    });
-    const res = await worker.fetch(request('/orgx/sat/page'), env(), execCtx());
+    mockMsmConfig('idz', []);
+    content().get('/idz/sat/page').replyWithError('boom');
+    const log = { error: sinon.spy(), warn: sinon.spy() };
+    const req = request('/idz/sat/page');
+    const res = await main(req, { ...createContext(req, env(), execCtx()), log });
     assert.equal(res.status, 500);
-    assert.equal(await res.text(), 'Internal Server Error');
-    assert.ok(console.error.calledOnce);
+    assert.ok(log.error.calledOnce);
   });
 });
