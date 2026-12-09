@@ -11,7 +11,6 @@
  */
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
-import { StatusCodeError } from '../../src/support/StatusCodeError.js';
 import catchAll from '../../src/wrappers/catch-all.js';
 import { request } from '../utils.js';
 
@@ -38,7 +37,7 @@ describe('catchAll', () => {
 
   it('turns status code errors into their status', async () => {
     const res = await catchAll(async () => {
-      throw new StatusCodeError('denied', 403);
+      throw Object.assign(new Error('denied'), { statusCode: 403 });
     })(request('/x'), { log });
     assert.equal(res.status, 403);
     assert.equal(await res.text(), 'denied');

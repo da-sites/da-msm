@@ -14,18 +14,15 @@ import { getSettings } from '../lib/settings.js';
 /**
  * Creates the context passed to every handler.
  *
- * @param {Request} request request
  * @param {object} env worker environment bindings and vars
  * @param {object} execCtx worker execution context
  * @returns {object} context
  */
-export function createContext(request, env, execCtx) {
+export function createContext(env, execCtx) {
   return {
     env,
     execCtx,
     log: console,
     settings: getSettings(env),
-    data: Object.fromEntries(new URL(request.url).searchParams),
-    attributes: {},
   };
 }

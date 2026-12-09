@@ -15,52 +15,47 @@ import { Router } from '../../src/router/Router.js';
 describe('Router', () => {
   const a = () => 'a';
   const b = () => 'b';
-  const name = (segs) => segs.filter((s) => s !== '*' && !s.startsWith(':')).join('-');
 
-  it('matches literal routes and names them', () => {
-    const router = new Router(name).add('/egress', a).add('/sites/list', b);
+  it('matches literal routes', () => {
+    const router = new Router().add('/egress', a);
     assert.equal(router.match('/egress').handler, a);
-    assert.equal(router.match('/egress').variables.route, 'egress');
-    assert.equal(router.match('/sites/list').variables.route, 'sites-list');
+    assert.deepEqual(router.match('/egress').params, {});
+    assert.equal(router.match('/egress/').handler, a);
     assert.equal(router.match('/other'), null);
     assert.equal(router.match('/egress/more'), null);
+    assert.equal(router.match('/'), null);
   });
 
   it('extracts variables', () => {
-    const router = new Router(name).add('/credentials/:id', a);
-    assert.deepEqual(router.match('/credentials/abc').variables, { id: 'abc', route: 'credentials' });
+    const router = new Router().add('/credentials/:id', a);
+    assert.deepEqual(router.match('/credentials/abc').params, { id: 'abc' });
     assert.equal(router.match('/credentials'), null);
   });
 
   it('extracts a trailing wildcard as path', () => {
-    const router = new Router(name).add('/:org/:site/*', a);
-    assert.deepEqual(router.match('/o/s/a/b/c').variables, {
-      org: 'o', site: 's', path: '/a/b/c', route: '',
-    });
-    assert.equal(router.match('/o/s/dir/').variables.path, '/dir/');
-    assert.equal(router.match('/o/s'), null);
+    const router = new Router().add('/:org/:site/*', a);
+    assert.deepEqual(router.match('/o/s/a/b/c').params, { org: 'o', site: 's', path: '/a/b/c' });
+    assert.equal(router.match('/o/s').params.path, '/');
+    assert.equal(router.match('/o/s/').params.path, '/');
+    assert.equal(router.match('/o'), null);
   });
 
-  it('prefers literal routes over variables and wildcards', () => {
-    const router = new Router(name).add('/egress', a).add('/:org/:site/*', b);
+  it('preserves a single trailing slash in the wildcard path', () => {
+    const router = new Router().add('/:org/:site/*', a);
+    assert.equal(router.match('/o/s/dir/').params.path, '/dir/');
+    assert.equal(router.match('/o/s/dir').params.path, '/dir');
+  });
+
+  it('ignores empty segments', () => {
+    const router = new Router().add('/:org/:site/*', a);
+    assert.deepEqual(router.match('/o//s/a//b').params, { org: 'o', site: 's', path: '/a/b' });
+    assert.equal(router.match('/o//'), null);
+  });
+
+  it('matches in registration order', () => {
+    const router = new Router().add('/egress', a).add('/:org/:site/*', b);
     assert.equal(router.match('/egress').handler, a);
     assert.equal(router.match('/o/s/p').handler, b);
-  });
-
-  it('falls back to a variable route when a literal prefix has no handler', () => {
-    const router = new Router(name).add('/egress', a).add('/:org/:site/*', b);
-    const match = router.match('/egress/site/page');
-    assert.equal(match.handler, b);
-    assert.equal(match.variables.org, 'egress');
-  });
-
-  it('extracts query parameters declared on the route', () => {
-    const router = new Router(name).add('/profile?org,site', a);
-    assert.deepEqual(
-      router.match('/profile', { org: 'o', other: 'x' }).variables,
-      { org: 'o', route: 'profile' },
-    );
-    assert.deepEqual(router.match('/profile', undefined).variables, { route: 'profile' });
-    assert.deepEqual(router.match('/profile', { org: '' }).variables, { route: 'profile' });
+    assert.equal(router.match('/egress/s/p').handler, b);
   });
 });

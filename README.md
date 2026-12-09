@@ -312,25 +312,22 @@ Each environment deploys as a separate worker with its own `workers.dev` endpoin
 
 ## Code Layout
 
-Modeled on [helix-api-service](https://github.com/adobe/helix-api-service): a tree router, one
-directory per feature with a `handler.js`, and a `(context, info)` handler signature.
-
 ```
 src/
   index.js            worker entry: route table, catch-all wrapper
-  router/             tree router (literal > :variable > * wildcard)
+  router/Router.js    minimal router: literal, :variable and trailing * segments
   content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing
   inheritance/        MSM config lookup, ancestor chain, sheet merge
-  support/            context, RequestInfo, StatusCodeError
+  support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
   lib/                http, response cache, image auth, settings
 ```
 
-Register routes in `src/index.js`. Literal segments win over variables, so a specific route such
-as `/egress` takes precedence over the `/:org/:site/*` content route. A handler is
-`(context, info) => Response`. `context` holds `env`, `settings`, `log`, `execCtx`. `info` holds
-`request`, `org`, `site`, `path` and `queryString`. A `StatusCodeError` becomes that status; any
-other error becomes a logged `500`.
+Register routes in `src/index.js`. Routes match in registration order, so register a specific
+route such as `/egress` before the `/:org/:site/*` content route. A handler is
+`(context, info) => Response`. `context` holds `env`, `settings`, `log` and `execCtx`. `info`
+holds `request`, the route variables (`org`, `site`, `path`) and `queryString`. An error with a
+`statusCode` becomes that status; any other error becomes a logged `500`.
 
 ## Development
 

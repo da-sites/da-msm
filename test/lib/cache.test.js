@@ -13,7 +13,6 @@ import assert from 'node:assert/strict';
 import {
   cacheResponse, isCacheable, matchCached, withDefaultCacheControl,
 } from '../../src/lib/cache.js';
-import { RequestInfo } from '../../src/support/RequestInfo.js';
 import {
   createTestContext, installCache, request, teardown,
 } from '../utils.js';
@@ -48,9 +47,9 @@ describe('cache', () => {
     it('stores a clone with the configured ttl and returns the original', async () => {
       const stored = installCache();
       const req = request('/o/s/p');
-      const { context, pending } = createTestContext(req, { RESOLVED_CACHE_TTL_SECONDS: '42' });
+      const { context, pending } = createTestContext({ RESOLVED_CACHE_TTL_SECONDS: '42' });
       const res = new Response('body');
-      const out = cacheResponse(context, RequestInfo.create(req), res);
+      const out = cacheResponse(context, { request: req }, res);
       await Promise.all(pending);
       assert.equal(out, res);
       assert.equal(stored.length, 1);
@@ -62,8 +61,8 @@ describe('cache', () => {
     it('does not store uncacheable responses', () => {
       const stored = installCache();
       const req = request('/o/s/p');
-      const { context, pending } = createTestContext(req);
-      cacheResponse(context, RequestInfo.create(req), new Response('x', { status: 500 }));
+      const { context, pending } = createTestContext();
+      cacheResponse(context, { request: req }, new Response('x', { status: 500 }));
       assert.equal(pending.length, 0);
       assert.equal(stored.length, 0);
     });

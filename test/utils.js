@@ -74,9 +74,9 @@ export function execCtx() {
 /**
  * Creates a context for a request, with a recording execution context.
  */
-export function createTestContext(req, vars) {
+export function createTestContext(vars) {
   const ctx = execCtx();
-  const context = createContext(req, env(vars), ctx);
+  const context = createContext(env(vars), ctx);
   return { context, pending: ctx.pending };
 }
 

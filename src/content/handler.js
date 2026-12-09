@@ -22,7 +22,7 @@ import { mergedRedirects } from './redirects.js';
  * Serves `/{org}/{site}/{path}` from the satellite, inheriting from its ancestors on 404.
  *
  * @param {object} context context
- * @param {import('../support/RequestInfo.js').RequestInfo} info request info
+ * @param {object} info `request`, `org`, `site`, `path` and `queryString`
  * @returns {Promise<Response>} response
  */
 export default async function handler(context, info) {

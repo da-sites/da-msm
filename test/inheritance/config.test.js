@@ -14,11 +14,11 @@ import nock from 'nock';
 import sinon from 'sinon';
 import { getMsmMapping } from '../../src/inheritance/config.js';
 import {
-  ADMIN_ORIGIN, createTestContext, mockMsmConfig, request, setup, teardown,
+  ADMIN_ORIGIN, createTestContext, mockMsmConfig, setup, teardown,
 } from '../utils.js';
 
 const load = (org, vars, headers = new Headers()) => {
-  const { context } = createTestContext(request(`/${org}/s/p`), vars);
+  const { context } = createTestContext(vars);
   return getMsmMapping(context, org, headers);
 };
 

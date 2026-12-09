@@ -9,52 +9,61 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { Node } from './Node.js';
-
 /**
- * Router that will match an incoming request to a handler.
+ * Minimal path router. Routes match in registration order. A pattern is made of literal
+ * segments, `:name` variables and an optional trailing `*` wildcard (zero or more segments).
+ * Empty segments in the request path are ignored.
  */
-export class Router {
-  #root;
-
-  #nameSelector;
-
-  constructor(nameSelector) {
-    this.#root = new Node('');
-    this.#nameSelector = nameSelector;
+function matchSegments(pattern, parts) {
+  const params = {};
+  for (let i = 0; i < pattern.length; i += 1) {
+    const seg = pattern[i];
+    if (seg === '*') {
+      params.rest = parts.slice(i);
+      return params;
+    }
+    if (i >= parts.length) {
+      return null;
+    }
+    if (seg.startsWith(':')) {
+      params[seg.slice(1)] = parts[i];
+    } else if (seg !== parts[i]) {
+      return null;
+    }
   }
+  return pattern.length === parts.length ? params : null;
+}
+
+export class Router {
+  #routes = [];
 
   /**
-   * Add a new handler for a given expression, e.g. `/:org/:site/*` or `/profile?org,site`.
-   *
-   * @param {string} expr expression
+   * @param {string} pattern e.g. `/egress` or `/:org/:site/*`
    * @param {function} handler handler
    * @returns {Router} this router
    */
-  add(expr, handler) {
-    const [path, query] = expr.split('?');
-    const segs = path.split('/').slice(1);
-    this.#root.add(segs, query, { name: this.#nameSelector(segs), handler });
+  add(pattern, handler) {
+    this.#routes.push({ pattern: pattern.split('/').filter(Boolean), handler });
     return this;
   }
 
   /**
-   * Find the handler that should handle a request.
-   *
-   * @param {string} path path to match
-   * @param {object} params query parameters object, containing keys and values
-   * @returns {object} containing `handler` and `variables`, or `null`
+   * @param {string} pathname request pathname
+   * @returns {{handler: function, params: object}|null} match, or null. With a wildcard,
+   *   `params.path` is the remaining path, with a trailing slash preserved.
    */
-  match(path, params) {
-    const segs = path.split('/').slice(1);
-    const variables = new Map();
-    const node = this.#root.match(segs, params, variables);
-
-    const { value } = node ?? {};
-    if (!value) {
-      return null;
+  match(pathname) {
+    const parts = pathname.split('/').filter(Boolean);
+    for (const { pattern, handler } of this.#routes) {
+      const { rest, ...params } = matchSegments(pattern, parts) ?? { rest: null };
+      if (rest !== null) {
+        if (rest) {
+          const trailing = rest.length && pathname.endsWith('/') ? '/' : '';
+          params.path = `/${rest.join('/')}${trailing}`;
+        }
+        return { handler, params };
+      }
     }
-    variables.set('route', value.name);
-    return { handler: value.handler, variables: Object.fromEntries(variables) };
+    return null;
   }
 }

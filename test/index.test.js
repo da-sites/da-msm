@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import sinon from 'sinon';
-import worker, { main, router } from '../src/index.js';
+import worker, { main } from '../src/index.js';
 import { createContext } from '../src/support/context.js';
 import {
   content, env, execCtx, installCache, mockMsmConfig, request, setup, teardown,
@@ -47,8 +47,20 @@ describe('worker', () => {
     assert.equal(await res.text(), 'root');
   });
 
-  it('names the content route', () => {
-    assert.equal(router.match('/o/s/p').variables.route, 'content');
+  it('ignores repeated slashes in the path', async () => {
+    installCache();
+    mockMsmConfig('idw', []);
+    content().get('/idw/sat/dir/page').reply(200, 'ok');
+    const res = await worker.fetch(request('/idw//sat/dir//page'), env(), execCtx());
+    assert.equal(await res.text(), 'ok');
+  });
+
+  it('forwards the query string', async () => {
+    installCache();
+    mockMsmConfig('idv', []);
+    content().get('/idv/sat/page?a=1&b=2').reply(200, 'ok');
+    const res = await worker.fetch(request('/idv/sat/page?a=1&b=2'), env(), execCtx());
+    assert.equal(await res.text(), 'ok');
   });
 
   it('returns 404 for paths that match no route', async () => {
@@ -64,7 +76,7 @@ describe('worker', () => {
     content().get('/idz/sat/page').replyWithError('boom');
     const log = { error: sinon.spy(), warn: sinon.spy() };
     const req = request('/idz/sat/page');
-    const res = await main(req, { ...createContext(req, env(), execCtx()), log });
+    const res = await main(req, { ...createContext(env(), execCtx()), log });
     assert.equal(res.status, 500);
     assert.ok(log.error.calledOnce);
   });

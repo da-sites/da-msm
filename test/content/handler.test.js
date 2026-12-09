@@ -12,7 +12,6 @@
 import assert from 'node:assert/strict';
 import nock from 'nock';
 import handler from '../../src/content/handler.js';
-import { RequestInfo } from '../../src/support/RequestInfo.js';
 import {
   content, createTestContext, installCache, mockMsmConfig, request, setup, teardown,
 } from '../utils.js';
@@ -32,10 +31,11 @@ async function run({
   const stored = installCache({ cached });
   mockMsmConfig(org, config);
   const incoming = req ?? request(`/${org}/${site}${path}`);
-  const { context, pending } = createTestContext(incoming, vars);
-  const info = RequestInfo.create(incoming, {
-    org, site, path, route: 'content',
-  });
+  const { context, pending } = createTestContext(vars);
+  const search = new URL(incoming.url).searchParams.toString();
+  const info = {
+    request: incoming, org, site, path, queryString: search ? `?${search}` : '',
+  };
   const response = await handler(context, info);
   await Promise.all(pending);
   return { response, stored, org };

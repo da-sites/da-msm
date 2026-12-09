@@ -9,15 +9,18 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-export class StatusCodeError extends Error {
-  /**
-   * @param {string} msg error message
-   * @param {number} statusCode status code of the error response
-   * @param {string} [errorCode] error code
-   */
-  constructor(msg, statusCode, errorCode) {
-    super(msg);
-    this.statusCode = statusCode;
-    this.errorCode = errorCode;
-  }
-}
+import assert from 'node:assert/strict';
+import { createContext } from '../../src/support/context.js';
+import { env } from '../utils.js';
+
+describe('createContext', () => {
+  it('provides env, settings and a logger', () => {
+    const vars = env({ MAX_INHERITANCE_DEPTH: '2' });
+    const exec = { waitUntil() {} };
+    const context = createContext(vars, exec);
+    assert.equal(context.env, vars);
+    assert.equal(context.execCtx, exec);
+    assert.equal(context.settings.maxInheritanceDepth, 2);
+    assert.equal(context.log, console);
+  });
+});

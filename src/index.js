@@ -11,23 +11,14 @@
  */
 import { Router } from './router/Router.js';
 import contentHandler from './content/handler.js';
-import { RequestInfo } from './support/RequestInfo.js';
 import { createContext } from './support/context.js';
 import catchAll from './wrappers/catch-all.js';
 
 /**
- * Name selector for routes: the literal segments joined, e.g. `/:org/:site/*` has no name.
+ * Routes match in registration order, so register specific routes (e.g. `/egress`)
+ * before the `/:org/:site/*` content route.
  */
-const nameSelector = (segs) => segs
-  .filter((seg) => seg !== '*' && !seg.startsWith(':'))
-  .join('-') || 'content';
-
-/**
- * Routes are matched literal-first, so register specific routes (e.g. `/egress`) here and
- * they take precedence over the `/:org/:site/*` content route.
- */
-export const router = new Router(nameSelector)
-  .add('/:org/:site', contentHandler)
+export const router = new Router()
   .add('/:org/:site/*', contentHandler);
 
 /**
@@ -38,16 +29,22 @@ export const router = new Router(nameSelector)
  * @returns {Promise<Response>} response
  */
 async function run(request, context) {
-  const { pathname } = new URL(request.url);
-  const { handler, variables } = router.match(pathname, context.data) ?? {};
-  if (!handler) {
+  const url = new URL(request.url);
+  const match = router.match(url.pathname);
+  if (!match) {
     return new Response('Not found', { status: 404 });
   }
-  return handler(context, RequestInfo.create(request, variables));
+  const search = url.searchParams.toString();
+  const info = {
+    request,
+    ...match.params,
+    queryString: search ? `?${search}` : '',
+  };
+  return match.handler(context, info);
 }
 
 export const main = catchAll(run);
 
 export default {
-  fetch: (request, env, execCtx) => main(request, createContext(request, env, execCtx)),
+  fetch: (request, env, execCtx) => main(request, createContext(env, execCtx)),
 };
