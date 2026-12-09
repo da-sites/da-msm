@@ -300,6 +300,23 @@ ADMIN_ORIGIN = "https://stage-admin.da.live"
 
 Each environment deploys as a separate worker with its own `workers.dev` endpoint, so your site's content source configuration (`fstab.yaml` or the Configuration Service API) can point to the appropriate one.
 
+## Code Layout
+
+```
+src/
+  index.js            worker entry: route table, error boundary
+  router.js           tiny method + pattern router (:param, *wildcard)
+  routes/             one handler per route
+    content.js        /{org}/{site}/{path}: satellite fetch, inheritance, redirects merge
+  inheritance/        MSM config lookup, ancestor chain, sheet merge
+  lib/                shared helpers: http, response cache, image auth
+```
+
+Routes match in registration order in `createRouter()` (`src/index.js`). Register specific
+routes (for example `/egress`) before the catch-all `/:org/:site/*path` content route.
+A handler receives `{ request, env, execCtx, url, params }` and returns a `Response`. An error
+it throws becomes a logged `500`.
+
 ## Development
 
 ### Local Development
@@ -310,6 +327,10 @@ npm install
 
 # Start local development server
 npm run dev
+
+# Lint and test (c8 coverage thresholds in .nycrc.json)
+npm run lint
+npm test
 
 # Test the worker locally
 curl "http://localhost:8787/acme/us-site/content/test"
