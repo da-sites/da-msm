@@ -3,7 +3,7 @@ import {
   cacheResponse, isCacheable, matchCached, withDefaultCacheControl,
 } from '../../src/lib/cache.js';
 import {
-  execCtx, installCache, request, restoreGlobals,
+  env, execCtx, installCache, request, restoreGlobals,
 } from '../helpers.js';
 
 describe('cache', () => {
@@ -25,8 +25,8 @@ describe('cache', () => {
 
   describe('withDefaultCacheControl', () => {
     it('adds a default only when absent', () => {
-      assert.equal(withDefaultCacheControl(new Response('x')).headers.get('Cache-Control'), 'public, max-age=300');
-      const kept = withDefaultCacheControl(new Response('x', { headers: { 'Cache-Control': 'max-age=1' } }));
+      assert.equal(withDefaultCacheControl(new Response('x'), 300).headers.get('Cache-Control'), 'public, max-age=300');
+      const kept = withDefaultCacheControl(new Response('x', { headers: { 'Cache-Control': 'max-age=1' } }), 300);
       assert.equal(kept.headers.get('Cache-Control'), 'max-age=1');
     });
   });
@@ -36,7 +36,7 @@ describe('cache', () => {
       const stored = installCache();
       const ctx = execCtx();
       const res = new Response('body');
-      const out = cacheResponse({ request: request('/o/s/p'), execCtx: ctx }, res);
+      const out = cacheResponse({ request: request('/o/s/p'), env: env(), execCtx: ctx }, res);
       await Promise.all(ctx.pending);
       assert.equal(out, res);
       assert.equal(stored.length, 1);
@@ -47,7 +47,7 @@ describe('cache', () => {
     it('does not store uncacheable responses', async () => {
       const stored = installCache();
       const ctx = execCtx();
-      cacheResponse({ request: request('/o/s/p'), execCtx: ctx }, new Response('x', { status: 500 }));
+      cacheResponse({ request: request('/o/s/p'), env: env(), execCtx: ctx }, new Response('x', { status: 500 }));
       assert.equal(ctx.pending.length, 0);
       assert.equal(stored.length, 0);
     });

@@ -298,6 +298,14 @@ CONTENT_ORIGIN = "https://stage-content.da.live"
 ADMIN_ORIGIN = "https://stage-admin.da.live"
 ```
 
+Optional tuning vars (positive integers; invalid or missing values fall back to the defaults shown). Wrangler does not inherit `[vars]` into `[env.stage.vars]`, so set them there explicitly to override stage.
+
+| Var | Default | Meaning |
+|---|---|---|
+| `MSM_CONFIG_TTL_SECONDS` | `300` | In-memory cache of the org MSM config |
+| `RESOLVED_CACHE_TTL_SECONDS` | `300` | Default `Cache-Control` max-age for cached and merged responses |
+| `MAX_INHERITANCE_DEPTH` | `6` | Maximum number of ancestors walked |
+
 Each environment deploys as a separate worker with its own `workers.dev` endpoint, so your site's content source configuration (`fstab.yaml` or the Configuration Service API) can point to the appropriate one.
 
 ## Code Layout

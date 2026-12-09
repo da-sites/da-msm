@@ -11,7 +11,7 @@ const nextOrg = () => {
 };
 
 async function run({
-  org = nextOrg(), site = 'sat', path = 'page', req, config = [], handler, cached,
+  org = nextOrg(), site = 'sat', path = 'page', req, config = [], handler, cached, vars,
 }) {
   const stored = installCache({ cached });
   const requests = stubFetch((url, opts) => {
@@ -24,7 +24,7 @@ async function run({
   const response = await handleContent({
     request: incoming,
     url: new URL(incoming.url),
-    env: env(),
+    env: env(vars),
     execCtx: ctx,
     params: { org, site, path },
   });
@@ -169,6 +169,25 @@ describe('handleContent', () => {
       assert.equal(response.status, 404);
       assert.equal(content.length, 4);
     });
+  });
+
+  it('honours MAX_INHERITANCE_DEPTH', async () => {
+    const { content } = await run({
+      vars: { MAX_INHERITANCE_DEPTH: '1' },
+      config: [{ base: 'mid', satellite: 'sat' }, { base: 'top', satellite: 'mid' }],
+      handler: () => new Response('', { status: 404 }),
+    });
+    assert.equal(content.length, 2);
+  });
+
+  it('honours RESOLVED_CACHE_TTL_SECONDS for merged redirects', async () => {
+    const { response } = await run({
+      path: 'redirects',
+      vars: { RESOLVED_CACHE_TTL_SECONDS: '42' },
+      config: [{ base: 'base', satellite: 'sat' }],
+      handler: () => Response.json({ data: [{ k: 'a' }] }),
+    });
+    assert.equal(response.headers.get('Cache-Control'), 'public, max-age=42');
   });
 
   describe('caching', () => {

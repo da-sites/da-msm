@@ -1,4 +1,5 @@
-const CONFIG_TTL = 5 * 60 * 1000;
+import { getSettings } from '../lib/settings.js';
+
 const configCache = new Map();
 
 export function clearConfigCache() {
@@ -7,7 +8,7 @@ export function clearConfigCache() {
 
 export async function getMsmMapping(org, headers, env) {
   const cached = configCache.get(org);
-  if (cached && Date.now() - cached.ts < CONFIG_TTL) {
+  if (cached && Date.now() - cached.ts < getSettings(env).configTtlMs) {
     return cached.mapping;
   }
 

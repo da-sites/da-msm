@@ -43,6 +43,19 @@ describe('getMsmMapping', () => {
     assert.equal(requests.length, 2);
   });
 
+  it('honours MSM_CONFIG_TTL_SECONDS', async () => {
+    const clock = sinon.useFakeTimers({ now: 1000, toFake: ['Date'] });
+    const requests = stubFetch(() => msmConfig([]));
+    const vars = env({ MSM_CONFIG_TTL_SECONDS: '10' });
+    await getMsmMapping('o7', new Headers(), vars);
+    clock.tick(9000);
+    await getMsmMapping('o7', new Headers(), vars);
+    clock.tick(2000);
+    await getMsmMapping('o7', new Headers(), vars);
+    clock.restore();
+    assert.equal(requests.length, 2);
+  });
+
   it('returns an empty mapping, uncached, when the config is unavailable', async () => {
     const requests = stubFetch(() => new Response('no', { status: 401 }));
     assert.equal((await getMsmMapping('o5', new Headers(), env())).size, 0);

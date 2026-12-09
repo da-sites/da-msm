@@ -1,6 +1,5 @@
 import { withHeaders } from './http.js';
-
-export const RESOLVED_CACHE_TTL = 5 * 60;
+import { getSettings } from './settings.js';
 
 export function isCacheable(request, response) {
   if (request.method !== 'GET') return false;
@@ -11,17 +10,17 @@ export function isCacheable(request, response) {
   return true;
 }
 
-export function withDefaultCacheControl(response) {
+export function withDefaultCacheControl(response, ttl) {
   return withHeaders(response, (headers) => {
     if (!headers.has('Cache-Control')) {
-      headers.set('Cache-Control', `public, max-age=${RESOLVED_CACHE_TTL}`);
+      headers.set('Cache-Control', `public, max-age=${ttl}`);
     }
   });
 }
 
-export function cacheResponse({ request, execCtx }, response) {
+export function cacheResponse({ request, env, execCtx }, response) {
   if (!isCacheable(request, response)) return response;
-  const cacheable = withDefaultCacheControl(response.clone());
+  const cacheable = withDefaultCacheControl(response.clone(), getSettings(env).resolvedCacheTtl);
   execCtx.waitUntil(caches.default.put(request, cacheable));
   return response;
 }

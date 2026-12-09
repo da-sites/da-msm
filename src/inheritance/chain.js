@@ -1,11 +1,9 @@
-export const MAX_INHERITANCE_DEPTH = 6;
-
-export function getAncestorChain(mapping, site) {
+export function getAncestorChain(mapping, site, maxDepth) {
   const chain = [];
   const visited = new Set();
   let current = site;
 
-  while (chain.length < MAX_INHERITANCE_DEPTH) {
+  while (chain.length < maxDepth) {
     const base = mapping.get(current);
     if (!base) break;
     if (visited.has(base)) break;

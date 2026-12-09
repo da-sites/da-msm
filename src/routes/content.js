@@ -1,9 +1,10 @@
 import { getAncestorChain } from '../inheritance/chain.js';
 import { getMsmMapping } from '../inheritance/config.js';
 import { MERGE_PATH_RE, mergeChain } from '../inheritance/merge.js';
-import { RESOLVED_CACHE_TTL, cacheResponse, matchCached } from '../lib/cache.js';
+import { cacheResponse, matchCached } from '../lib/cache.js';
 import { copyHeaders, fetchJson } from '../lib/http.js';
 import { withImageAuth } from '../lib/image-auth.js';
+import { getSettings } from '../lib/settings.js';
 
 function restOfPath(url, rest) {
   const path = `/${rest}`;
@@ -23,7 +24,7 @@ async function mergedRedirects(c, sites, path, fetchOpts) {
   return new Response(JSON.stringify(merged), {
     headers: {
       'Content-Type': 'application/json',
-      'Cache-Control': `public, max-age=${RESOLVED_CACHE_TTL}`,
+      'Cache-Control': `public, max-age=${getSettings(env).resolvedCacheTtl}`,
     },
   });
 }
@@ -66,7 +67,7 @@ export async function handleContent({
   };
 
   const mapping = await getMsmMapping(org, headers, env);
-  const ancestors = getAncestorChain(mapping, site);
+  const ancestors = getAncestorChain(mapping, site, getSettings(env).maxInheritanceDepth);
 
   if (ancestors.length && MERGE_PATH_RE.test(path)) {
     const merged = await mergedRedirects(c, [site, ...ancestors], path, fetchOpts);
