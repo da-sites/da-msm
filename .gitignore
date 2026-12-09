@@ -35,3 +35,7 @@ Thumbs.db
 .project
 .classpath
 .settings/
+
+# Test coverage
+coverage/
+.nyc_output/

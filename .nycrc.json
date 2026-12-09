@@ -1,0 +1,10 @@
+{
+  "reporter": ["lcov", "text", "text-summary"],
+  "check-coverage": true,
+  "all": true,
+  "include": ["src/**/*.js"],
+  "lines": 95,
+  "branches": 90,
+  "statements": 95,
+  "functions": 95
+}
