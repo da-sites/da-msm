@@ -349,3 +349,9 @@ npm run deploy:stage
 After deployment, the endpoints will be:
 - **Production**: `https://da-msm.your-domain.workers.dev`
 - **Stage**: `https://da-msm-stage.your-domain.workers.dev`
+
+### Releases
+
+Commits to `main` follow [Conventional Commits](https://www.conventionalcommits.org/).
+`semantic-release` computes the version, updates `CHANGELOG.md`, tags the release, and runs
+`npm run deploy` (production). Stage is deployed manually with `npm run deploy:stage`.
