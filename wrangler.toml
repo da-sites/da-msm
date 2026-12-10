@@ -5,6 +5,9 @@ compatibility_date = "2024-01-01"
 [vars]
 CONTENT_ORIGIN = "https://content.da.live"
 ADMIN_ORIGIN = "https://admin.da.live"
+MSM_CONFIG_TTL_SECONDS = "300"
+RESOLVED_CACHE_TTL_SECONDS = "300"
+MAX_INHERITANCE_DEPTH = "6"
 
 [env.stage.vars]
 CONTENT_ORIGIN = "https://stage-content.da.live"

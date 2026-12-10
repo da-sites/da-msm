@@ -271,6 +271,8 @@ mountpoints:
 
 In addition to the in-memory MSM config cache, the worker uses Cloudflare's colo-local Cache API (`caches.default`) to cache resolved responses for repeat `GET` requests:
 
+> The Cache API only works on custom domains. On a `*.workers.dev` URL, `cache.match` never hits and `cache.put` is a no-op, so response caching is inactive and every request walks the chain. The in-memory MSM config cache still applies. Serve the worker from a custom domain or route to enable response caching.
+
 - On a `GET` request, the worker first checks the cache and returns a hit immediately, skipping the satellite fetch, ancestor probing, and any merging entirely.
 - A response is only cached if it's a `GET`, the upstream response was successful (`response.ok`), and the response has no `Set-Cookie` header and no `Cache-Control: no-store` or `Cache-Control: private` directive.
 - Cached (and merged-redirect) responses are stored with `Cache-Control: public, max-age=300` (5 minutes) if the upstream didn't already set its own `Cache-Control`.
@@ -298,7 +300,34 @@ CONTENT_ORIGIN = "https://stage-content.da.live"
 ADMIN_ORIGIN = "https://stage-admin.da.live"
 ```
 
+Optional tuning vars (positive integers; invalid or missing values fall back to the defaults shown). Wrangler does not inherit `[vars]` into `[env.stage.vars]`, so set them there explicitly to override stage.
+
+| Var | Default | Meaning |
+|---|---|---|
+| `MSM_CONFIG_TTL_SECONDS` | `300` | In-memory cache of the org MSM config |
+| `RESOLVED_CACHE_TTL_SECONDS` | `300` | Default `Cache-Control` max-age for cached and merged responses |
+| `MAX_INHERITANCE_DEPTH` | `6` | Maximum number of ancestors walked |
+
 Each environment deploys as a separate worker with its own `workers.dev` endpoint, so your site's content source configuration (`fstab.yaml` or the Configuration Service API) can point to the appropriate one.
+
+## Code Layout
+
+```
+src/
+  index.js            worker entry: route table, catch-all wrapper
+  router/Router.js    minimal router: literal, :variable and trailing * segments
+  content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing
+  inheritance/        MSM config lookup, ancestor chain, sheet merge
+  support/context.js  per-request context: env, settings, logger, execCtx
+  wrappers/           catch-all: exceptions become responses
+  lib/                http, response cache, image auth, settings
+```
+
+Register routes in `src/index.js`. Routes match in registration order, so register a specific
+route such as `/egress` before the `/:org/:site/*` content route. A handler is
+`(context, info) => Response`. `context` holds `env`, `settings`, `log` and `execCtx`. `info`
+holds `request`, the route variables (`org`, `site`, `path`) and `queryString`. An error with a
+`statusCode` becomes that status; any other error becomes a logged `500`.
 
 ## Development
 
@@ -310,6 +339,10 @@ npm install
 
 # Start local development server
 npm run dev
+
+# Lint and test (mocha + nock, 100% c8 coverage enforced)
+npm run lint
+npm test
 
 # Test the worker locally
 curl "http://localhost:8787/acme/us-site/content/test"
@@ -328,3 +361,9 @@ npm run deploy:stage
 After deployment, the endpoints will be:
 - **Production**: `https://da-msm.your-domain.workers.dev`
 - **Stage**: `https://da-msm-stage.your-domain.workers.dev`
+
+### Releases
+
+Commits to `main` follow [Conventional Commits](https://www.conventionalcommits.org/).
+`semantic-release` computes the version, updates `CHANGELOG.md`, tags the release, and runs
+`npm run deploy` (production). Stage is deployed manually with `npm run deploy:stage`.

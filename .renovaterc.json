@@ -1,0 +1,5 @@
+{
+  "extends": ["github>adobe/helix-shared"],
+  "platformAutomerge": false,
+  "automergeSchedule": ["* 8-19 * * 1-5"]
+}

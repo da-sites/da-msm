@@ -3,12 +3,52 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node --test",
+    "prepare": "husky",
+    "lint": "eslint .",
+    "test": "c8 mocha",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "deploy:stage": "wrangler deploy --env stage"
+    "deploy:stage": "wrangler deploy --env stage",
+    "semantic-release": "semantic-release",
+    "semantic-release-dry": "semantic-release --dry-run --no-ci --branches $CI_BRANCH"
   },
   "devDependencies": {
+    "@adobe/eslint-config-helix": "3.0.35",
+    "@eslint/config-helpers": "0.7.0",
+    "@semantic-release/changelog": "7.0.0",
+    "@semantic-release/exec": "7.1.0",
+    "@semantic-release/git": "11.0.1",
+    "c8": "12.0.0",
+    "eslint": "9.39.5",
+    "globals": "17.15.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
+    "mocha": "12.0.3",
+    "mocha-multi-reporters": "1.5.2",
+    "mocha-suppress-logs": "0.6.0",
+    "nock": "15.0.7",
+    "semantic-release": "25.0.9",
+    "sinon": "22.1.0",
     "wrangler": "^4.131.2"
+  },
+  "type": "module",
+  "description": "Multi-Site Management content source and translation gateway for Edge Delivery Services",
+  "license": "Apache-2.0",
+  "lint-staged": {
+    "*.js": "eslint",
+    "*.cjs": "eslint"
+  },
+  "mocha": {
+    "parallel": true,
+    "require": [
+      "test/setup-env.js",
+      "mocha-suppress-logs"
+    ],
+    "recursive": "true",
+    "reporter": "mocha-multi-reporters",
+    "reporter-options": "configFile=.mocha-multi.json",
+    "spec": [
+      "test/**/*.test.js"
+    ]
   }
 }
