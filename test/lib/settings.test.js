@@ -30,7 +30,7 @@ describe('getSettings', () => {
   });
 
   it('falls back on invalid, zero or negative values', () => {
-    for (const bad of ['abc', '0', '-5', '', undefined]) {
+    for (const bad of ['abc', '0', '-5', '', undefined, '1.5', '1garbage']) {
       assert.equal(getSettings({ MAX_INHERITANCE_DEPTH: bad }).maxInheritanceDepth, 6);
     }
   });

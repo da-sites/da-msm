@@ -90,6 +90,6 @@ export function mockMsmConfig(org, rows, status = 200) {
     : scope.reply(status);
 }
 
-export function content() {
-  return nock(CONTENT_ORIGIN);
+export function content(options = {}) {
+  return nock(CONTENT_ORIGIN, options);
 }
