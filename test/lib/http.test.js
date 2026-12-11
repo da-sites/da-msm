@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import nock from 'nock';
 import {
-  copyHeaders, fetchJson, isHtml, withHeaders,
+  copyHeaders, fetchJson, isHtml, isJson, withHeaders,
 } from '../../src/lib/http.js';
 import { request, setup, teardown } from '../utils.js';
 
@@ -40,6 +40,12 @@ describe('http helpers', () => {
     assert.ok(isHtml(new Response('', { headers: { 'Content-Type': 'Text/HTML; charset=utf-8' } })));
     assert.ok(!isHtml(new Response('', { headers: { 'Content-Type': 'application/json' } })));
     assert.ok(!isHtml(new Response('')));
+  });
+
+  it('isJson ignores parameters and case', () => {
+    assert.ok(isJson(new Response('', { headers: { 'Content-Type': 'Application/JSON; charset=utf-8' } })));
+    assert.ok(!isJson(new Response('', { headers: { 'Content-Type': 'text/html' } })));
+    assert.ok(!isJson(new Response('')));
   });
 
   it('fetchJson returns parsed json, or null on failure', async () => {

@@ -12,17 +12,17 @@
 import assert from 'node:assert/strict';
 import nock from 'nock';
 import sinon from 'sinon';
-import { getMsmMapping } from '../../src/inheritance/config.js';
+import { getMsmConfig } from '../../src/inheritance/config.js';
 import {
   ADMIN_ORIGIN, createTestContext, mockMsmConfig, setup, teardown,
 } from '../utils.js';
 
 const load = (org, vars, headers = new Headers()) => {
   const { context } = createTestContext(vars);
-  return getMsmMapping(context, org, headers);
+  return getMsmConfig(context, org, headers).then(({ mapping }) => mapping);
 };
 
-describe('getMsmMapping', () => {
+describe('getMsmConfig', () => {
   beforeEach(setup);
   afterEach(teardown);
 
@@ -84,6 +84,48 @@ describe('getMsmMapping', () => {
     mockMsmConfig('o5', [], 401);
     assert.equal((await load('o5')).size, 0);
     assert.equal((await load('o5')).size, 0);
+    assert.ok(nock.isDone());
+  });
+
+  it('returns the msm-locales rows, cached with the mapping', async () => {
+    const rows = [{ site: 's', locale: '/nl-nl' }];
+    nock(ADMIN_ORIGIN).get('/config/o8/').reply(200, { 'msm-locales': { data: rows } });
+    const { context } = createTestContext();
+    assert.deepEqual((await getMsmConfig(context, 'o8', new Headers())).locales, rows);
+    assert.deepEqual((await getMsmConfig(context, 'o8', new Headers())).locales, rows);
+  });
+
+  it('returns no locales when the config is unavailable', async () => {
+    mockMsmConfig('o9', [], 401);
+    const { context } = createTestContext();
+    assert.deepEqual((await getMsmConfig(context, 'o9', new Headers())).locales, []);
+  });
+
+  it('caches a missing (404) config for the TTL', async () => {
+    mockMsmConfig('o12', [], 404);
+    const { context } = createTestContext();
+    assert.equal((await getMsmConfig(context, 'o12', new Headers())).mapping.size, 0);
+    assert.equal((await getMsmConfig(context, 'o12', new Headers())).mapping.size, 0);
+    assert.ok(nock.isDone());
+  });
+
+  for (const status of [429, 500, 503]) {
+    it(`fails with 502 when the admin API returns ${status}`, async () => {
+      mockMsmConfig(`o10-${status}`, [], status);
+      const { context } = createTestContext();
+      await assert.rejects(
+        getMsmConfig(context, `o10-${status}`, new Headers()),
+        (e) => e.statusCode === 502 && e.message.includes(String(status)),
+      );
+    });
+  }
+
+  it('does not send conditional headers to the admin API', async () => {
+    nock(ADMIN_ORIGIN, { badheaders: ['if-none-match', 'if-modified-since'] })
+      .get('/config/o11/').reply(200, {});
+    const headers = new Headers({ 'If-None-Match': '"1"', 'If-Modified-Since': 'x' });
+    await load('o11', undefined, headers);
+    assert.equal(headers.get('If-None-Match'), '"1"');
     assert.ok(nock.isDone());
   });
 
