@@ -10,16 +10,19 @@
  * governing permissions and limitations under the License.
  */
 import { getAncestorChain } from '../inheritance/chain.js';
-import { getMsmMapping } from '../inheritance/config.js';
+import { getMsmConfig } from '../inheritance/config.js';
 import { MERGE_PATH_RE } from '../inheritance/merge.js';
 import { cacheResponse, matchCached } from '../lib/cache.js';
 import { copyHeaders } from '../lib/http.js';
 import { withImageAuth } from '../lib/image-auth.js';
+import { findLocale } from './locale.js';
+import { localize } from './localize.js';
 import { probeAncestors } from './probe.js';
 import { mergedRedirects } from './redirects.js';
 
 /**
  * Serves `/{org}/{site}/{path}` from the satellite, inheriting from its ancestors on 404.
+ * Pages in a configured locale get their placeholders and links localized and are not cached.
  *
  * @param {object} context context
  * @param {object} info `request`, `org`, `site`, `path` and `queryString`
@@ -31,24 +34,40 @@ export default async function handler(context, info) {
     request, org, site, path, queryString,
   } = info;
 
-  const cached = await matchCached(request);
-  if (cached) {
-    return withImageAuth(cached, env);
+  const headers = copyHeaders(request);
+  const { mapping, locales } = await getMsmConfig(context, org, headers);
+  const locale = request.method === 'GET' && !MERGE_PATH_RE.test(path)
+    ? findLocale(locales, site, path)
+    : null;
+
+  if (!locale) {
+    const cached = await matchCached(request);
+    if (cached) {
+      return withImageAuth(cached, env);
+    }
+  } else {
+    // A placeholder value can change while the page doesn't, so always fetch the full page.
+    headers.delete('If-None-Match');
+    headers.delete('If-Modified-Since');
   }
 
-  const respond = (response) => cacheResponse(context, info, withImageAuth(response, env));
+  const ancestors = getAncestorChain(mapping, site, settings.maxInheritanceDepth);
+  const sites = [site, ...ancestors];
+  const respond = async (response) => {
+    if (locale) {
+      const localized = await localize(context, info, response, locale, sites, headers);
+      return withImageAuth(localized, env);
+    }
+    return cacheResponse(context, info, withImageAuth(response, env));
+  };
 
   const body = request.body ? await request.arrayBuffer() : null;
-  const headers = copyHeaders(request);
   const fetchOpts = {
     method: request.method, headers, body, redirect: 'manual',
   };
 
-  const mapping = await getMsmMapping(context, org, headers);
-  const ancestors = getAncestorChain(mapping, site, settings.maxInheritanceDepth);
-
   if (ancestors.length && MERGE_PATH_RE.test(path)) {
-    const merged = await mergedRedirects(context, info, [site, ...ancestors], fetchOpts);
+    const merged = await mergedRedirects(context, info, sites, fetchOpts);
     if (merged) {
       return respond(merged);
     }

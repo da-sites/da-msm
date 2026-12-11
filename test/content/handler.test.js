@@ -11,9 +11,10 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
+import sinon from 'sinon';
 import handler from '../../src/content/handler.js';
 import {
-  content, createTestContext, installCache, mockMsmConfig, request, setup, teardown,
+  ADMIN_ORIGIN, content, createTestContext, installCache, mockMsmConfig, request, setup, teardown,
 } from '../utils.js';
 
 let orgSeq = 0;
@@ -26,12 +27,20 @@ const nextOrg = () => {
  * Runs the handler for `/{org}/{site}{path}` with the MSM config mocked.
  */
 async function run({
-  org = nextOrg(), site = 'sat', path = '/page', req, config = [], vars, cached,
+  org = nextOrg(), site = 'sat', path = '/page', req, config = [], locales, vars, cached, log,
 }) {
   const stored = installCache({ cached });
-  mockMsmConfig(org, config);
+  if (locales) {
+    nock(ADMIN_ORIGIN).get(`/config/${org}/`)
+      .reply(200, { msm: { data: config }, 'msm-locales': { data: locales } });
+  } else {
+    mockMsmConfig(org, config);
+  }
   const incoming = req ?? request(`/${org}/${site}${path}`);
   const { context, pending } = createTestContext(vars);
+  if (log) {
+    context.log = log;
+  }
   const search = new URL(incoming.url).searchParams.toString();
   const info = {
     request: incoming, org, site, path, queryString: search ? `?${search}` : '',
@@ -227,13 +236,13 @@ describe('content handler', () => {
   });
 
   describe('caching', () => {
-    it('returns a cached hit without any fetch', async () => {
+    it('returns a cached hit without a content fetch', async () => {
       const { response } = await run({
         cached: new Response('hit', { headers: { 'Content-Type': 'text/html' } }),
       });
       assert.equal(response.headers.get('x-html2md-img-src'), 'content.da.live');
       assert.equal(await response.text(), 'hit');
-      assert.equal(nock.pendingMocks().length, 1);
+      assert.equal(nock.pendingMocks().length, 0);
     });
 
     it('stores a successful satellite response', async () => {
@@ -288,6 +297,196 @@ describe('content handler', () => {
       content().get(`/${org}/sat/page`).reply(200, '{}', { 'Content-Type': 'application/json' });
       const { response } = await run({ org });
       assert.equal(response.headers.get('x-html2md-img-src'), null);
+    });
+  });
+
+  describe('locales', () => {
+    const html = { 'Content-Type': 'text/html; charset=utf-8' };
+    const nlNl = [{ site: 'sat', locale: '/nl-nl', 'links-from': '/en-nl' }];
+    const page = '<h1>Brand {{country}}</h1><a href="/en-nl/ship">/en-nl/ship</a>';
+    const localized = '<h1>Brand Nederland</h1><a href="/nl-nl/ship">/nl-nl/ship</a>';
+    const sheet = (value) => ({ data: [{ Key: 'country', Text: value }] });
+
+    it('localizes a satellite page without caching it', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/page`)
+        .reply(200, page, {
+          ...html, 'Content-Length': String(page.length), ETag: '"1"', 'Last-Modified': 'x', 'X-Upstream': 'kept',
+        })
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(200, sheet('Nederland'));
+      const { response, stored } = await run({
+        org,
+        path: '/nl-nl/page',
+        locales: nlNl,
+        cached: new Response('stale', { headers: html }),
+      });
+      assert.equal(await response.text(), localized);
+      assert.equal(response.headers.get('x-html2md-img-src'), 'content.da.live');
+      assert.equal(response.headers.get('X-Upstream'), 'kept');
+      for (const name of ['Content-Length', 'ETag', 'Last-Modified']) {
+        assert.equal(response.headers.get(name), null, name);
+      }
+      assert.equal(stored.length, 0);
+      assert.ok(nock.isDone());
+    });
+
+    it('localizes an inherited page with values from the nearest site', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/page`).reply(404)
+        .get(`/${org}/base/nl-nl/page`)
+        .reply(200, page, html)
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(404)
+        .get(`/${org}/base/nl-nl/placeholders.json`)
+        .reply(200, sheet('Nederland'));
+      const { response } = await run({
+        org, path: '/nl-nl/page', config: [{ base: 'base', satellite: 'sat' }], locales: nlNl,
+      });
+      assert.equal(await response.text(), localized);
+    });
+
+    it('does not forward conditional request headers', async () => {
+      const org = nextOrg();
+      content({ badheaders: ['if-none-match', 'if-modified-since'] })
+        .get(`/${org}/sat/nl-nl/page`).reply(200, '<p>x</p>', html);
+      const { response } = await run({
+        org,
+        path: '/nl-nl/page',
+        locales: nlNl,
+        req: request(`/${org}/sat/nl-nl/page`, {
+          headers: { 'If-None-Match': '"1"', 'If-Modified-Since': 'x' },
+        }),
+      });
+      assert.equal(await response.text(), '<p>x</p>');
+    });
+
+    it('replaces placeholders in JSON sheets', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/data.json`).reply(200, { data: [{ t: '{{country}}' }] })
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(200, sheet('Nederland'));
+      const { response } = await run({ org, path: '/nl-nl/data.json', locales: nlNl });
+      assert.deepEqual(await response.json(), { data: [{ t: 'Nederland' }] });
+    });
+
+    it('keeps JSON that does not parse', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/data.json`).reply(200, '{{country}', { 'Content-Type': 'application/json' })
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(200, sheet('Nederland'));
+      const { response } = await run({ org, path: '/nl-nl/data.json', locales: nlNl });
+      assert.equal(await response.text(), '{{country}');
+    });
+
+    it('serves the placeholders sheet itself unchanged', async () => {
+      const org = nextOrg();
+      content().get(`/${org}/sat/nl-nl/placeholders.json`).reply(200, sheet('{{country}}'));
+      const { response } = await run({ org, path: '/nl-nl/placeholders.json', locales: nlNl });
+      assert.deepEqual(await response.json(), sheet('{{country}}'));
+    });
+
+    for (const [name, reply] of [
+      ['errors', (scope) => scope.reply(401, '{{x}}', html)],
+      ['non-text content', (scope) => scope.reply(200, '{{x}}', { 'Content-Type': 'image/png' })],
+      ['content without a type', (scope) => scope.reply(200, '{{x}}')],
+    ]) {
+      it(`passes through ${name}`, async () => {
+        const org = nextOrg();
+        reply(content().get(`/${org}/sat/nl-nl/page`));
+        const { response } = await run({ org, path: '/nl-nl/page', locales: nlNl });
+        assert.equal(await response.text(), '{{x}}');
+      });
+    }
+
+    it('does not localize other methods', async () => {
+      const org = nextOrg();
+      content().put(`/${org}/sat/nl-nl/page`).reply(201, '{{x}}', html);
+      const { response } = await run({
+        org, path: '/nl-nl/page', locales: nlNl, req: request(`/${org}/sat/nl-nl/page`, { method: 'PUT', body: 'b' }),
+      });
+      assert.equal(await response.text(), '{{x}}');
+    });
+
+    it('leaves a placeholder without a value visible', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/page`).reply(200, '<p>{{country}} {{nope}}</p>', html)
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(200, sheet('Nederland'));
+      const log = { info: sinon.spy() };
+      const { response } = await run({
+        org, path: '/nl-nl/page', locales: nlNl, log,
+      });
+      assert.equal(await response.text(), '<p>Nederland {{nope}}</p>');
+      assert.ok(log.info.calledOnceWith(`1 placeholder(s) without a value in ${org}/sat/nl-nl/page`));
+    });
+
+    it('keeps caching paths outside a configured locale', async () => {
+      const { response, stored } = await run({
+        path: '/other/page', locales: nlNl, cached: new Response('hit', { headers: html }),
+      });
+      assert.equal(await response.text(), 'hit');
+      assert.equal(stored.length, 0);
+      assert.equal(nock.pendingMocks().length, 0);
+    });
+
+    it('merges and caches redirects even under a root locale', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/redirects.json`).reply(200, { data: [{ Source: '/a', Destination: '/sat-a' }] })
+        .get(`/${org}/base/redirects.json`)
+        .reply(200, { data: [{ Source: '/b', Destination: '/base-b' }] });
+      const { response, stored } = await run({
+        org,
+        path: '/redirects.json',
+        config: [{ base: 'base', satellite: 'sat' }],
+        locales: [{ site: 'sat', locale: '/', 'links-from': '/en-nl' }],
+      });
+      assert.equal((await response.json()).data.length, 2);
+      assert.equal(stored.length, 1);
+    });
+
+    it('fails when a configured placeholders sheet is missing', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/page`).reply(200, '<p>{{country}}</p>', html)
+        .get(`/${org}/sat/shared/nl.json`)
+        .reply(404);
+      await assert.rejects(
+        run({
+          org, path: '/nl-nl/page', locales: [{ site: 'sat', locale: '/nl-nl', placeholders: '/shared/nl.json' }],
+        }),
+        (e) => e.statusCode === 422 && e.message.includes('/shared/nl.json not found'),
+      );
+    });
+
+    it('fails when the placeholders path is invalid and the page has placeholders', async () => {
+      const org = nextOrg();
+      content().get(`/${org}/sat/nl-nl/page`).reply(200, '<p>{{country}}</p>', html);
+      await assert.rejects(
+        run({
+          org, path: '/nl-nl/page', locales: [{ site: 'sat', locale: '/nl-nl', placeholders: 'https://x/p.json' }],
+        }),
+        (e) => e.statusCode === 422 && e.message.includes('/nl-nl'),
+      );
+    });
+
+    it('escapes placeholder values in HTML', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/page`).reply(200, page, html)
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(200, sheet('<b>&'));
+      const { response } = await run({ org, path: '/nl-nl/page', locales: nlNl });
+      assert.equal(
+        await response.text(),
+        '<h1>Brand &lt;b&gt;&amp;</h1><a href="/nl-nl/ship">/nl-nl/ship</a>',
+      );
     });
   });
 });

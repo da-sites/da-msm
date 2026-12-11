@@ -16,23 +16,37 @@ export function clearConfigCache() {
 }
 
 /**
- * Loads the satellite to base mapping from the org's MSM config.
+ * Loads the org's MSM config: the satellite to base mapping and the raw `msm-locales` rows.
+ * A missing or unreadable config (4xx) means no MSM config. A server error or rate limit
+ * fails the request, because serving without the config could skip inheritance or
+ * leave a locale's placeholders unfilled.
  *
  * @param {object} context context
  * @param {string} org org
  * @param {Headers} headers headers forwarded to the admin API
- * @returns {Promise<Map<string, string>>} satellite to base
+ * @returns {Promise<{mapping: Map<string, string>, locales: object[]}>} config
  */
-export async function getMsmMapping(context, org, headers) {
+export async function getMsmConfig(context, org, headers) {
   const { env, settings } = context;
   const cached = configCache.get(org);
   if (cached && Date.now() - cached.ts < settings.configTtlMs) {
-    return cached.mapping;
+    return cached.config;
   }
 
-  const resp = await fetch(`${env.ADMIN_ORIGIN}/config/${org}/`, { headers });
+  const configHeaders = new Headers(headers);
+  configHeaders.delete('If-None-Match');
+  configHeaders.delete('If-Modified-Since');
+  const resp = await fetch(`${env.ADMIN_ORIGIN}/config/${org}/`, { headers: configHeaders });
+  if (resp.status === 429 || resp.status >= 500) {
+    throw Object.assign(new Error(`MSM config could not be loaded (${resp.status})`), { statusCode: 502 });
+  }
   if (!resp.ok) {
-    return new Map();
+    const empty = { mapping: new Map(), locales: [] };
+    // A missing config is the same for every caller; a 401/403 depends on who is asking.
+    if (resp.status === 404) {
+      configCache.set(org, { config: empty, ts: Date.now() });
+    }
+    return empty;
   }
 
   const config = await resp.json();
@@ -44,7 +58,8 @@ export async function getMsmMapping(context, org, headers) {
       mapping.set(satellite, base);
     }
   }
-  configCache.set(org, { mapping, ts: Date.now() });
+  const locales = config?.['msm-locales']?.data ?? [];
+  configCache.set(org, { config: { mapping, locales }, ts: Date.now() });
 
-  return mapping;
+  return { mapping, locales };
 }
