@@ -10,19 +10,20 @@
  * governing permissions and limitations under the License.
  */
 import { getAncestorChain } from '../inheritance/chain.js';
-import { getMsmConfig } from '../inheritance/config.js';
+import { getMsmMapping } from '../inheritance/config.js';
 import { MERGE_PATH_RE } from '../inheritance/merge.js';
 import { cacheResponse, matchCached } from '../lib/cache.js';
 import { copyHeaders } from '../lib/http.js';
 import { withImageAuth } from '../lib/image-auth.js';
-import { findLocale } from './locale.js';
+import { findLocale, getLocales } from './locale.js';
 import { localize } from './localize.js';
 import { probeAncestors } from './probe.js';
 import { mergedRedirects } from './redirects.js';
 
 /**
  * Serves `/{org}/{site}/{path}` from the satellite, inheriting from its ancestors on 404.
- * Pages in a configured locale get their placeholders and links localized and are not cached.
+ * Pages in a locale of the site's `msm-locales` config get their placeholders and links
+ * localized and are not cached.
  *
  * @param {object} context context
  * @param {object} info `request`, `org`, `site`, `path` and `queryString`
@@ -35,9 +36,8 @@ export default async function handler(context, info) {
   } = info;
 
   const headers = copyHeaders(request);
-  const { mapping, locales } = await getMsmConfig(context, org, headers);
   const locale = request.method === 'GET' && !MERGE_PATH_RE.test(path)
-    ? findLocale(locales, site, path)
+    ? findLocale(await getLocales(context, org, site, headers), path)
     : null;
 
   if (!locale) {
@@ -51,12 +51,13 @@ export default async function handler(context, info) {
     headers.delete('If-Modified-Since');
   }
 
+  const mapping = await getMsmMapping(context, org, headers);
   const ancestors = getAncestorChain(mapping, site, settings.maxInheritanceDepth);
   const sites = [site, ...ancestors];
   const respond = async (response) => {
     if (locale) {
-      const localized = await localize(context, info, response, locale, sites, headers);
-      return withImageAuth(localized, env);
+      const localized = await localize(context, info, response, locale, headers);
+      return withImageAuth(localized.response, env);
     }
     return cacheResponse(context, info, withImageAuth(response, env));
   };

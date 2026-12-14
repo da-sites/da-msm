@@ -9,117 +9,300 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { mergeChain } from '../inheritance/merge.js';
+// Ported from da-nx nx/blocks/loc/utils/placeholders.js, which resolved placeholders during
+// rollout. The rules for keys, values and token places are kept so existing content keeps working.
 
-const TOKEN = /\{\{\s*([A-Za-z][\w.-]*)\s*\}\}|%7B%7B(?:%20|\s)*([A-Za-z][\w.-]*)(?:%20|\s)*%7D%7D/gi;
+const TOKEN = /\{\{\s*([A-Za-z][\w.-]*)\s*\}\}/g;
+const KEY = /^[A-Za-z][\w.-]*$/;
+const VALUE = /^[\p{L}\p{M}\p{N} .,'-]{0,100}$/u;
+const SLUG = /^[A-Za-z0-9-]+$/;
+const HAS_HOST = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
+const AFTER_HOST = /^(https?:)?\/\/[^/?#]+[/?#]/i;
+const URL_LIKE = /^(https?:\/\/|\/)(?:\{\{\s*[A-Za-z][\w.-]*\s*\}\}|\S)*$/i;
+const ENCODED_TOKEN = /%7B%7B((?:%20|\s)*[A-Za-z][\w.-]*(?:%20|\s)*)%7D%7D/gi;
+const DANGLING = /\{\{|\}\}/;
+const TEXT_ATTRS = { a: ['title'], img: ['alt', 'title'] };
+const LINK_ATTRS = { a: ['href'], img: ['src'] };
+const SPLIT_SCOPE = 'p, li, td, th, h1, h2, h3, h4, h5, h6, div';
+const SKIPPED_ELEMENTS = 'script, style, noscript, template, iframe, object, embed';
+const DA_METADATA_SELECTOR = 'body > .da-metadata';
+
+const countTokens = (str) => [...str.matchAll(TOKEN)].length;
 
 export function hasTokens(content) {
-  return /\{\{|%7B%7B/i.test(content);
+  if (!content || !content.includes('{{')) {
+    return false;
+  }
+  return content.search(TOKEN) !== -1;
 }
 
-async function fetchSheet(url, headers) {
-  const { pathname } = new URL(url);
-  const resp = await fetch(url, { method: 'GET', headers, redirect: 'manual' })
-    .catch(() => null);
+/**
+ * Whether content may hold placeholders, including tokens split by formatting and
+ * URL-encoded tokens in HTML, which are checked once the page is parsed.
+ */
+export function mayHaveTokens(content, isJson) {
+  return hasTokens(content) || (!isJson
+    && (/%7B%7B/i.test(content) || hasTokens(content.replace(/<[^>]*>/g, ''))));
+}
+
+function placeholderError(message) {
+  return Object.assign(new Error(message), { statusCode: 422 });
+}
+
+function validateSheet(name, sheet) {
+  if (!sheet || typeof sheet !== 'object' || !Array.isArray(sheet.data)) {
+    return { error: `${name} is not a valid sheet` };
+  }
+  if (Number.isInteger(sheet.total) && sheet.total > sheet.data.length) {
+    return { error: `${name} is incomplete (${sheet.data.length} of ${sheet.total} rows)` };
+  }
+  const values = new Map();
+  const errors = sheet.data.reduce((acc, row, idx) => {
+    const line = `${name} row ${idx + 1}`;
+    if (!row || typeof row !== 'object') {
+      return [...acc, `${line} is malformed`];
+    }
+    const key = row.key ?? row.Key;
+    const value = row.value ?? row.Value ?? row.text ?? row.Text;
+    if ((key === undefined || key === '') && (value === undefined || value === '')) {
+      return acc;
+    }
+    if (typeof key !== 'string' || !KEY.test(key)) {
+      return [...acc, `${line} has invalid key "${key ?? ''}"`];
+    }
+    if (values.has(key)) {
+      return [...acc, `${line} duplicates key "${key}"`];
+    }
+    if (value === undefined || value === '') {
+      return [...acc, `${line} has no value for "${key}"`];
+    }
+    if (typeof value !== 'string') {
+      return [...acc, `${line} value for "${key}" must be text`];
+    }
+    if (!VALUE.test(value)) {
+      return [...acc, `${line} value for "${key}" may only contain letters, digits, spaces and . , ' - (up to 100 characters)`];
+    }
+    values.set(key, value);
+    return acc;
+  }, []);
+  return errors.length ? { error: errors.join('; ') } : { values };
+}
+
+/**
+ * Loads the requested site's placeholder sheet for a locale. For a multi-sheet workbook,
+ * the first sheet is read.
+ *
+ * @returns {Promise<Map<string, string>|null>} values by key, or null if the sheet doesn't
+ * exist and isn't `required`
+ */
+export async function loadPlaceholders(context, info, sheetPath, headers, required) {
+  const { env } = context;
+  const { org, site } = info;
+  const resp = await fetch(`${env.CONTENT_ORIGIN}/${org}/${site}${sheetPath}`, {
+    method: 'GET', headers, redirect: 'manual',
+  }).catch(() => null);
   if (resp?.status === 404) {
+    if (required) {
+      throw placeholderError(`placeholders sheet ${sheetPath} not found`);
+    }
     return null;
   }
   if (!resp?.ok) {
     resp?.body?.cancel();
     const reason = resp?.status ?? 'network error';
-    throw Object.assign(new Error(`placeholders ${pathname} could not be loaded (${reason})`), { statusCode: 502 });
+    throw Object.assign(new Error(`placeholders ${sheetPath} could not be loaded (${reason})`), { statusCode: 502 });
   }
-  try {
-    const json = await resp.json();
-    const sheet = json[':type'] === 'multi-sheet' ? json[json[':names']?.[0]] : json;
-    if (!Array.isArray(sheet?.data)) {
-      throw new Error('no rows');
+  const json = await resp.json().catch(() => null);
+  const sheet = json?.[':type'] === 'multi-sheet' ? json[json[':names']?.[0]] : json;
+  const { values, error } = validateSheet(sheetPath, sheet);
+  if (error) {
+    throw placeholderError(`placeholders: ${error}`);
+  }
+  return values;
+}
+
+function createReplacer(values, errors) {
+  const lookup = (key, location) => {
+    if (values.has(key)) {
+      return values.get(key);
     }
-    return {
-      data: sheet.data.map((row) => ({
-        key: String(row?.Key ?? row?.key ?? '').trim(),
-        value: String(row?.Text ?? row?.text ?? row?.Value ?? row?.value ?? ''),
-      })).filter((row) => row.key),
-    };
-  } catch {
-    throw Object.assign(new Error(`placeholders ${pathname} are not a valid sheet`), { statusCode: 502 });
-  }
-}
+    errors.push(`missing value for {{${key}}} (${location})`);
+    return undefined;
+  };
 
-/**
- * Loads a locale's placeholders from the site and its ancestors. The nearest site wins.
- * If `required` is set (the sheet path was configured), no site having the sheet is an error.
- *
- * @returns {Promise<Map<string, string>>} values by key
- */
-export async function loadPlaceholders(context, info, sites, sheetPath, headers, required) {
-  const { env } = context;
-  const { org } = info;
-  const sheets = await Promise.all(
-    sites.map((s) => fetchSheet(`${env.CONTENT_ORIGIN}/${org}/${s}${sheetPath}`, headers)),
-  );
-  if (required && sheets.every((sheet) => !sheet)) {
-    throw Object.assign(new Error(`placeholders sheet ${sheetPath} not found`), { statusCode: 422 });
-  }
-  return new Map((mergeChain(sheets)?.data ?? []).map(({ key, value }) => [key, value]));
-}
+  const expandText = (template, location) => template
+    .replace(TOKEN, (match, key) => lookup(key, location) ?? match);
 
-const escapeHtml = (value) => value
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;');
-
-function replaceTokens(text, values, escape) {
-  let unresolved = 0;
-  const content = text.replace(TOKEN, (match, key, encodedKey) => {
-    const value = values.get(key ?? encodedKey);
-    if (value === undefined) {
-      unresolved += 1;
+  const expandLink = (template, location) => template.replace(TOKEN, (match, key, offset) => {
+    const prefix = template.slice(0, offset).trim();
+    if (!prefix || (HAS_HOST.test(prefix) && !AFTER_HOST.test(prefix))) {
+      errors.push(`{{${key}}} must come after the start of a link and its host, such as /path/{{${key}}} (${location})`);
       return match;
     }
-    return escape ? escapeHtml(value) : value;
+    const value = lookup(key, location);
+    if (value === undefined) {
+      return match;
+    }
+    if (SLUG.test(value)) {
+      return value;
+    }
+    errors.push(`{{${key}}} in a link may only contain A-Z, a-z, 0-9 and - (${location})`);
+    return match;
   });
-  return { content, unresolved };
+
+  return { expandText, expandLink };
+}
+
+function describe(el) {
+  const block = el.closest('main > div > div[class]');
+  const tag = `<${el.tagName.toLowerCase()}>`;
+  return block && block !== el ? `${tag} in ${block.className.trim().split(/\s+/)[0]} block` : tag;
+}
+
+const isUrlLike = (str) => URL_LIKE.test(str.trim());
+const decodeBraces = (str) => str.replace(ENCODED_TOKEN, (m, inner) => `{{${inner.replace(/%20/gi, ' ')}}}`);
+
+function textSlot({ template, set, location }) {
+  return {
+    template, set, link: isUrlLike(template), location,
+  };
+}
+
+function textNodes(root, Node) {
+  const found = [];
+  const walk = (node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        found.push(child);
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        walk(child);
+      }
+    }
+  };
+  walk(root);
+  return found;
+}
+
+function hasSplitToken(scope, Node) {
+  const own = textNodes(scope, Node).reduce((sum, node) => sum + countTokens(node.data), 0);
+  return countTokens(scope.textContent) > own;
 }
 
 /**
- * Replaces `{{key}}` and URL-encoded `%7B%7Bkey%7D%7D` anywhere in HTML. Values are
- * HTML-escaped so they can't break the markup; unknown keys are left as they are.
- *
- * @returns {{content: string, unresolved: number}} result
+ * Collects the places in a parsed DA page that hold placeholders: text, `alt`/`title` on
+ * images, `title` on links, `href` on links and `src` on images. Script and similar content
+ * and the DA system metadata block are skipped.
  */
-export function replaceInHtml(html, values) {
-  return replaceTokens(html, values, true);
+function compileHtml(doc, { Node }) {
+  const systemMetadata = doc.querySelector(DA_METADATA_SELECTOR);
+  const slots = [];
+  const errors = [];
+  const checked = new Set();
+
+  const visit = (node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const { data } = child;
+        if (hasTokens(data)) {
+          slots.push(textSlot({
+            template: data,
+            set: (value) => { child.data = value; },
+            location: `text in ${describe(child.parentElement)}`,
+          }));
+        }
+        const scope = DANGLING.test(data.replace(TOKEN, ''))
+          && (child.parentElement.closest(SPLIT_SCOPE) || child.parentElement);
+        if (scope && !checked.has(scope)) {
+          checked.add(scope);
+          if (hasSplitToken(scope, Node)) {
+            errors.push(`placeholder is split by formatting (${describe(scope)})`);
+          }
+        }
+      } else if (child.nodeType === Node.ELEMENT_NODE
+        && child !== systemMetadata && !child.matches(SKIPPED_ELEMENTS)) {
+        const tag = child.localName;
+        [...(TEXT_ATTRS[tag] || []), ...(LINK_ATTRS[tag] || [])].forEach((name) => {
+          const original = child.getAttribute(name);
+          if (!original) {
+            return;
+          }
+          const link = LINK_ATTRS[tag]?.includes(name);
+          const template = link ? decodeBraces(original) : original;
+          if (hasTokens(template)) {
+            slots.push({
+              template,
+              set: (value) => child.setAttribute(name, value),
+              link,
+              location: `${name} on ${describe(child)}`,
+            });
+          }
+        });
+        visit(child);
+      }
+    }
+  };
+  visit(doc.body);
+  return { slots, errors };
+}
+
+function apply({ slots, errors: compileErrors }, values) {
+  const errors = [...compileErrors];
+  const { expandText, expandLink } = createReplacer(values, errors);
+  const results = slots.map(({ template, link, location }) => (
+    link ? expandLink(template, location) : expandText(template, location)));
+  if (errors.length) {
+    throw placeholderError(`placeholders: ${errors.join('; ')}`);
+  }
+  slots.forEach((slot, idx) => slot.set(results[idx]));
+  return slots.length > 0;
 }
 
 /**
- * Replaces placeholders in the string values of a JSON sheet. Keys and `:` properties are kept.
+ * Replaces placeholders in a parsed DA page.
  *
- * @returns {{content: string, unresolved: number}|null} result, or null if not JSON
+ * @returns {boolean} whether anything was replaced
  */
-export function replaceInJson(text, values) {
+export function replaceInDocument(doc, values, dom) {
+  return apply(compileHtml(doc, dom), values);
+}
+
+/**
+ * Replaces placeholders in the string cells of a JSON sheet. Keys, other value types and
+ * `:` properties are kept.
+ *
+ * @returns {string|null} the new JSON, or null if it isn't JSON or nothing was replaced
+ */
+export function replaceInJson(content, values) {
   let json;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(content);
   } catch {
     return null;
   }
-  let unresolved = 0;
-  const walk = (value) => {
+  const slots = [];
+  const walk = (parent, key, path) => {
+    const value = parent[key];
     if (typeof value === 'string') {
-      const replaced = replaceTokens(value, values, false);
-      unresolved += replaced.unresolved;
-      return replaced.content;
+      if (hasTokens(value)) {
+        const set = (v) => {
+          // eslint-disable-next-line no-param-reassign
+          parent[key] = v;
+        };
+        slots.push(textSlot({ template: value, set, location: path }));
+      }
+      return;
     }
-    if (Array.isArray(value)) {
-      return value.map(walk);
+    if (!value || typeof value !== 'object') {
+      return;
     }
-    if (value && typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value)
-        .map(([key, child]) => [key, key.startsWith(':') ? child : walk(child)]));
-    }
-    return value;
+    Object.keys(value).forEach((child) => {
+      if (child.startsWith(':')) {
+        return;
+      }
+      const childPath = Array.isArray(value) ? `${path}[${child}]` : [path, child].filter(Boolean).join('.');
+      walk(value, child, childPath);
+    });
   };
-  return { content: JSON.stringify(walk(json)), unresolved };
+  walk({ json }, 'json', '');
+  return apply({ slots, errors: [] }, values) ? JSON.stringify(json) : null;
 }

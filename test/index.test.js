@@ -14,7 +14,7 @@ import sinon from 'sinon';
 import worker, { main } from '../src/index.js';
 import { createContext } from '../src/support/context.js';
 import {
-  content, env, execCtx, installCache, mockMsmConfig, request, setup, teardown,
+  content, env, execCtx, installCache, mockLocales, mockMsmConfig, request, setup, teardown,
 } from './utils.js';
 
 describe('worker', () => {
@@ -26,6 +26,7 @@ describe('worker', () => {
 
   it('routes /{org}/{site}/{path} to the content handler', async () => {
     installCache();
+    mockLocales('idx', 'sat', []);
     mockMsmConfig('idx', [{ base: 'base', satellite: 'sat' }]);
     content()
       .get('/idx/sat/page').reply(404)
@@ -41,6 +42,7 @@ describe('worker', () => {
 
   it('routes /{org}/{site} to the site root', async () => {
     installCache();
+    mockLocales('idy', 'sat', []);
     mockMsmConfig('idy', []);
     content().get('/idy/sat/').reply(200, 'root');
     const res = await worker.fetch(request('/idy/sat'), env(), execCtx());
@@ -49,6 +51,7 @@ describe('worker', () => {
 
   it('ignores repeated slashes in the path', async () => {
     installCache();
+    mockLocales('idw', 'sat', []);
     mockMsmConfig('idw', []);
     content().get('/idw/sat/dir/page').reply(200, 'ok');
     const res = await worker.fetch(request('/idw//sat/dir//page'), env(), execCtx());
@@ -57,10 +60,17 @@ describe('worker', () => {
 
   it('forwards the query string', async () => {
     installCache();
+    mockLocales('idv', 'sat', []);
     mockMsmConfig('idv', []);
     content().get('/idv/sat/page?a=1&b=2').reply(200, 'ok');
     const res = await worker.fetch(request('/idv/sat/page?a=1&b=2'), env(), execCtx());
     assert.equal(await res.text(), 'ok');
+  });
+
+  it('routes /localize/{org}/{site}/{path} to the overlay handler', async () => {
+    mockLocales('idl', 'sat', []);
+    const res = await worker.fetch(request('/localize/idl/sat/page'), env(), execCtx());
+    assert.equal(res.status, 404);
   });
 
   it('returns 404 for paths that match no route', async () => {
@@ -72,6 +82,7 @@ describe('worker', () => {
 
   it('turns unhandled errors into a 500', async () => {
     installCache();
+    mockLocales('idz', 'sat', []);
     mockMsmConfig('idz', []);
     content().get('/idz/sat/page').replyWithError('boom');
     const log = { error: sinon.spy(), warn: sinon.spy() };

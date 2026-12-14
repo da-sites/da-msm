@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import nock from 'nock';
+import { clearLocalesCache } from '../src/content/locale.js';
 import { clearConfigCache } from '../src/inheritance/config.js';
 import { createContext } from '../src/support/context.js';
 
@@ -46,12 +47,14 @@ export function installCache({ cached } = {}) {
 export function setup() {
   nock.disableNetConnect();
   clearConfigCache();
+  clearLocalesCache();
 }
 
 export function teardown() {
   nock.cleanAll();
   nock.enableNetConnect();
   clearConfigCache();
+  clearLocalesCache();
   if (originalCaches) {
     Object.defineProperty(globalThis, 'caches', originalCaches);
   } else {
@@ -87,6 +90,16 @@ export function mockMsmConfig(org, rows, status = 200) {
   const scope = nock(ADMIN_ORIGIN).get(`/config/${org}/`);
   return status === 200
     ? scope.reply(200, { msm: { data: rows } })
+    : scope.reply(status);
+}
+
+/**
+ * Mocks a site's DA config with `msm-locales` rows on the admin API.
+ */
+export function mockLocales(org, site, rows, status = 200) {
+  const scope = nock(ADMIN_ORIGIN).get(`/config/${org}/${site}/`);
+  return status === 200
+    ? scope.reply(200, { 'msm-locales': { data: rows } })
     : scope.reply(status);
 }
 

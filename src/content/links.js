@@ -12,25 +12,7 @@
 import { isInFolder } from './locale.js';
 
 const LINK = /^(https?:\/\/([^/?#]+))?(\/(?!\/)[^?#]*)?([?#].*)?$/i;
-const ANCHOR = /^<a\s/i;
-const CLOSE = /^<\/a\s*>$/i;
-const HREF = /(\shref=")([^"]*)(")/i;
-const PARTS = /<(script|style|template|noscript|iframe)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->|<(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+|</gi;
-
-/**
- * Splits serialized HTML into parts. `skip` parts are comments and the whole of script,
- * style, template, noscript and iframe elements, which must be left unchanged.
- *
- * @returns {{kind: 'skip'|'tag'|'text', value: string}[]} parts, in order
- */
-function splitHtml(html) {
-  return [...html.matchAll(PARTS)].map(([value, skipped]) => {
-    if (skipped || value.startsWith('<!--')) {
-      return { kind: 'skip', value };
-    }
-    return { kind: value.startsWith('<') ? 'tag' : 'text', value };
-  });
-}
+const SKIPPED = 'script, style, noscript, template, iframe, object, embed, body > .da-metadata';
 
 function isOwnHost(host, { org, site }) {
   const suffix = `--${site}--${org}.`.toLowerCase();
@@ -73,38 +55,39 @@ export function localizeHref(href, target) {
   const rest = path.slice(owner.length);
   const localized = locale === '/' ? rest || '/' : `${locale}${rest}`;
   // Leave the link alone if the new path could be read as `//host` by a browser.
-  if (/^\/[/\\&\s]/.test(localized)) {
+  if (/^\/[/\\\s]/.test(localized)) {
     return href;
   }
   return `${origin}${localized}${suffix}`;
 }
 
 /**
- * Localizes `a[href]` links in HTML. Link text that repeats the old link is updated too.
- * Comments and script, style, template, noscript and iframe content are left unchanged.
+ * Localizes `a[href]` links in a parsed DA page. Link text that repeats the old link is
+ * updated too. Links inside script and similar elements and the DA system metadata are kept.
  *
- * @returns {string} html
+ * @returns {boolean} whether any link changed
  */
-export function localizeLinks(html, target) {
+export function localizeLinks(doc, target) {
   if (!target.linksFrom.length) {
-    return html;
+    return false;
   }
-  const parts = splitHtml(html);
-  const out = parts.map((part) => part.value);
-  parts.forEach((part, idx) => {
-    const href = part.kind === 'tag' && ANCHOR.test(part.value) && part.value.match(HREF)?.[2];
-    if (!href) {
+  let changed = false;
+  doc.body.querySelectorAll('a[href]').forEach((a) => {
+    if (a.closest(SKIPPED)) {
       return;
     }
+    const href = a.getAttribute('href');
     const localized = localizeHref(href, target);
     if (localized === href) {
       return;
     }
-    out[idx] = part.value.replace(HREF, (m, start, value, end) => `${start}${localized}${end}`);
-    const [text, close] = [parts[idx + 1], parts[idx + 2]];
-    if (text?.kind === 'text' && CLOSE.test(close?.value ?? '') && text.value.trim() === href) {
-      out[idx + 1] = text.value.replace(href, () => localized);
+    a.setAttribute('href', localized);
+    changed = true;
+    const textOnly = [...a.childNodes].every((node) => node.nodeType === node.TEXT_NODE);
+    if (textOnly && a.textContent.trim() === href) {
+      // eslint-disable-next-line no-param-reassign
+      a.textContent = a.textContent.replace(href, () => localized);
     }
   });
-  return out.join('');
+  return changed;
 }

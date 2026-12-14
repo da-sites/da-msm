@@ -16,37 +16,23 @@ export function clearConfigCache() {
 }
 
 /**
- * Loads the org's MSM config: the satellite to base mapping and the raw `msm-locales` rows.
- * A missing or unreadable config (4xx) means no MSM config. A server error or rate limit
- * fails the request, because serving without the config could skip inheritance or
- * leave a locale's placeholders unfilled.
+ * Loads the satellite to base mapping from the org's MSM config.
  *
  * @param {object} context context
  * @param {string} org org
  * @param {Headers} headers headers forwarded to the admin API
- * @returns {Promise<{mapping: Map<string, string>, locales: object[]}>} config
+ * @returns {Promise<Map<string, string>>} satellite to base
  */
-export async function getMsmConfig(context, org, headers) {
+export async function getMsmMapping(context, org, headers) {
   const { env, settings } = context;
   const cached = configCache.get(org);
   if (cached && Date.now() - cached.ts < settings.configTtlMs) {
-    return cached.config;
+    return cached.mapping;
   }
 
-  const configHeaders = new Headers(headers);
-  configHeaders.delete('If-None-Match');
-  configHeaders.delete('If-Modified-Since');
-  const resp = await fetch(`${env.ADMIN_ORIGIN}/config/${org}/`, { headers: configHeaders });
-  if (resp.status === 429 || resp.status >= 500) {
-    throw Object.assign(new Error(`MSM config could not be loaded (${resp.status})`), { statusCode: 502 });
-  }
+  const resp = await fetch(`${env.ADMIN_ORIGIN}/config/${org}/`, { headers });
   if (!resp.ok) {
-    const empty = { mapping: new Map(), locales: [] };
-    // A missing config is the same for every caller; a 401/403 depends on who is asking.
-    if (resp.status === 404) {
-      configCache.set(org, { config: empty, ts: Date.now() });
-    }
-    return empty;
+    return new Map();
   }
 
   const config = await resp.json();
@@ -58,8 +44,7 @@ export async function getMsmConfig(context, org, headers) {
       mapping.set(satellite, base);
     }
   }
-  const locales = config?.['msm-locales']?.data ?? [];
-  configCache.set(org, { config: { mapping, locales }, ts: Date.now() });
+  configCache.set(org, { mapping, ts: Date.now() });
 
-  return { mapping, locales };
+  return mapping;
 }

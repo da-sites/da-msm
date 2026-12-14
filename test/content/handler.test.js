@@ -11,10 +11,9 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
-import sinon from 'sinon';
 import handler from '../../src/content/handler.js';
 import {
-  ADMIN_ORIGIN, content, createTestContext, installCache, mockMsmConfig, request, setup, teardown,
+  ADMIN_ORIGIN, content, createTestContext, installCache, request, setup, teardown,
 } from '../utils.js';
 
 let orgSeq = 0;
@@ -27,15 +26,12 @@ const nextOrg = () => {
  * Runs the handler for `/{org}/{site}{path}` with the MSM config mocked.
  */
 async function run({
-  org = nextOrg(), site = 'sat', path = '/page', req, config = [], locales, vars, cached, log,
+  org = nextOrg(), site = 'sat', path = '/page', req, config = [], locales = [], vars, cached, log,
 }) {
   const stored = installCache({ cached });
-  if (locales) {
-    nock(ADMIN_ORIGIN).get(`/config/${org}/`)
-      .reply(200, { msm: { data: config }, 'msm-locales': { data: locales } });
-  } else {
-    mockMsmConfig(org, config);
-  }
+  nock(ADMIN_ORIGIN).get(`/config/${org}/`).optionally().reply(200, { msm: { data: config } });
+  nock(ADMIN_ORIGIN).get(`/config/${org}/${site}/`).optionally()
+    .reply(200, { 'msm-locales': { data: locales } });
   const incoming = req ?? request(`/${org}/${site}${path}`);
   const { context, pending } = createTestContext(vars);
   if (log) {
@@ -236,13 +232,15 @@ describe('content handler', () => {
   });
 
   describe('caching', () => {
-    it('returns a cached hit without a content fetch', async () => {
+    it('returns a cached hit without fetching the org config or content', async () => {
+      const org = nextOrg();
+      nock(ADMIN_ORIGIN).get(`/config/${org}/`).reply(200, {});
       const { response } = await run({
-        cached: new Response('hit', { headers: { 'Content-Type': 'text/html' } }),
+        org, cached: new Response('hit', { headers: { 'Content-Type': 'text/html' } }),
       });
       assert.equal(response.headers.get('x-html2md-img-src'), 'content.da.live');
       assert.equal(await response.text(), 'hit');
-      assert.equal(nock.pendingMocks().length, 0);
+      assert.deepEqual(nock.pendingMocks(), [`GET ${ADMIN_ORIGIN}:443/config/${org}/`]);
     });
 
     it('stores a successful satellite response', async () => {
@@ -302,7 +300,7 @@ describe('content handler', () => {
 
   describe('locales', () => {
     const html = { 'Content-Type': 'text/html; charset=utf-8' };
-    const nlNl = [{ site: 'sat', locale: '/nl-nl', 'links-from': '/en-nl' }];
+    const nlNl = [{ locale: '/nl-nl', 'links-from': '/en-nl' }];
     const page = '<h1>Brand {{country}}</h1><a href="/en-nl/ship">/en-nl/ship</a>';
     const localized = '<h1>Brand Nederland</h1><a href="/nl-nl/ship">/nl-nl/ship</a>';
     const sheet = (value) => ({ data: [{ Key: 'country', Text: value }] });
@@ -332,20 +330,38 @@ describe('content handler', () => {
       assert.ok(nock.isDone());
     });
 
-    it('localizes an inherited page with values from the nearest site', async () => {
+    it('localizes an inherited page with values from the requested site only', async () => {
       const org = nextOrg();
       content()
         .get(`/${org}/sat/nl-nl/page`).reply(404)
         .get(`/${org}/base/nl-nl/page`)
         .reply(200, page, html)
         .get(`/${org}/sat/nl-nl/placeholders.json`)
-        .reply(404)
-        .get(`/${org}/base/nl-nl/placeholders.json`)
         .reply(200, sheet('Nederland'));
       const { response } = await run({
         org, path: '/nl-nl/page', config: [{ base: 'base', satellite: 'sat' }], locales: nlNl,
       });
       assert.equal(await response.text(), localized);
+      assert.ok(nock.isDone());
+    });
+
+    it('keeps placeholders when the site has no sheet, and still moves links', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/page`).reply(200, page, { ...html, ETag: '"1"' })
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(404);
+      const { response } = await run({ org, path: '/nl-nl/page', locales: nlNl });
+      assert.equal(await response.text(), '<h1>Brand {{country}}</h1><a href="/nl-nl/ship">/nl-nl/ship</a>');
+    });
+
+    it('returns an unchanged page as it came', async () => {
+      const org = nextOrg();
+      const body = '<p  class="a"   id="b">x &amp; y</p>';
+      content().get(`/${org}/sat/nl-nl/page`).reply(200, body, { ...html, ETag: '"1"' });
+      const { response } = await run({ org, path: '/nl-nl/page', locales: [{ locale: '/nl-nl' }] });
+      assert.equal(await response.text(), body);
+      assert.equal(response.headers.get('ETag'), '"1"');
     });
 
     it('does not forward conditional request headers', async () => {
@@ -373,14 +389,24 @@ describe('content handler', () => {
       assert.deepEqual(await response.json(), { data: [{ t: 'Nederland' }] });
     });
 
+    it('keeps JSON placeholders when the site has no sheet', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/data.json`).reply(200, { data: [{ t: '{{country}}' }] })
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(404);
+      const { response } = await run({ org, path: '/nl-nl/data.json', locales: nlNl });
+      assert.deepEqual(await response.json(), { data: [{ t: '{{country}}' }] });
+    });
+
     it('keeps JSON that does not parse', async () => {
       const org = nextOrg();
       content()
-        .get(`/${org}/sat/nl-nl/data.json`).reply(200, '{{country}', { 'Content-Type': 'application/json' })
+        .get(`/${org}/sat/nl-nl/data.json`).reply(200, '{"t":"{{country}}"', { 'Content-Type': 'application/json' })
         .get(`/${org}/sat/nl-nl/placeholders.json`)
         .reply(200, sheet('Nederland'));
       const { response } = await run({ org, path: '/nl-nl/data.json', locales: nlNl });
-      assert.equal(await response.text(), '{{country}');
+      assert.equal(await response.text(), '{"t":"{{country}}"');
     });
 
     it('serves the placeholders sheet itself unchanged', async () => {
@@ -403,7 +429,7 @@ describe('content handler', () => {
       });
     }
 
-    it('does not localize other methods', async () => {
+    it('does not read the site config for other methods', async () => {
       const org = nextOrg();
       content().put(`/${org}/sat/nl-nl/page`).reply(201, '{{x}}', html);
       const { response } = await run({
@@ -412,27 +438,12 @@ describe('content handler', () => {
       assert.equal(await response.text(), '{{x}}');
     });
 
-    it('leaves a placeholder without a value visible', async () => {
-      const org = nextOrg();
-      content()
-        .get(`/${org}/sat/nl-nl/page`).reply(200, '<p>{{country}} {{nope}}</p>', html)
-        .get(`/${org}/sat/nl-nl/placeholders.json`)
-        .reply(200, sheet('Nederland'));
-      const log = { info: sinon.spy() };
-      const { response } = await run({
-        org, path: '/nl-nl/page', locales: nlNl, log,
-      });
-      assert.equal(await response.text(), '<p>Nederland {{nope}}</p>');
-      assert.ok(log.info.calledOnceWith(`1 placeholder(s) without a value in ${org}/sat/nl-nl/page`));
-    });
-
     it('keeps caching paths outside a configured locale', async () => {
       const { response, stored } = await run({
         path: '/other/page', locales: nlNl, cached: new Response('hit', { headers: html }),
       });
       assert.equal(await response.text(), 'hit');
       assert.equal(stored.length, 0);
-      assert.equal(nock.pendingMocks().length, 0);
     });
 
     it('merges and caches redirects even under a root locale', async () => {
@@ -445,10 +456,22 @@ describe('content handler', () => {
         org,
         path: '/redirects.json',
         config: [{ base: 'base', satellite: 'sat' }],
-        locales: [{ site: 'sat', locale: '/', 'links-from': '/en-nl' }],
+        locales: [{ locale: '/', 'links-from': '/en-nl' }],
       });
       assert.equal((await response.json()).data.length, 2);
       assert.equal(stored.length, 1);
+    });
+
+    it('fails when a page uses a key without a value', async () => {
+      const org = nextOrg();
+      content()
+        .get(`/${org}/sat/nl-nl/page`).reply(200, '<p>{{country}} {{nope}}</p>', html)
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(200, sheet('Nederland'));
+      await assert.rejects(
+        run({ org, path: '/nl-nl/page', locales: nlNl }),
+        (e) => e.statusCode === 422 && e.message.includes('missing value for {{nope}}'),
+      );
     });
 
     it('fails when a configured placeholders sheet is missing', async () => {
@@ -459,7 +482,7 @@ describe('content handler', () => {
         .reply(404);
       await assert.rejects(
         run({
-          org, path: '/nl-nl/page', locales: [{ site: 'sat', locale: '/nl-nl', placeholders: '/shared/nl.json' }],
+          org, path: '/nl-nl/page', locales: [{ locale: '/nl-nl', placeholders: '/shared/nl.json' }],
         }),
         (e) => e.statusCode === 422 && e.message.includes('/shared/nl.json not found'),
       );
@@ -470,22 +493,22 @@ describe('content handler', () => {
       content().get(`/${org}/sat/nl-nl/page`).reply(200, '<p>{{country}}</p>', html);
       await assert.rejects(
         run({
-          org, path: '/nl-nl/page', locales: [{ site: 'sat', locale: '/nl-nl', placeholders: 'https://x/p.json' }],
+          org, path: '/nl-nl/page', locales: [{ locale: '/nl-nl', placeholders: 'https://x/p.json' }],
         }),
         (e) => e.statusCode === 422 && e.message.includes('/nl-nl'),
       );
     });
 
-    it('escapes placeholder values in HTML', async () => {
+    it('fails with 502 when the site config cannot be read', async () => {
       const org = nextOrg();
-      content()
-        .get(`/${org}/sat/nl-nl/page`).reply(200, page, html)
-        .get(`/${org}/sat/nl-nl/placeholders.json`)
-        .reply(200, sheet('<b>&'));
-      const { response } = await run({ org, path: '/nl-nl/page', locales: nlNl });
-      assert.equal(
-        await response.text(),
-        '<h1>Brand &lt;b&gt;&amp;</h1><a href="/nl-nl/ship">/nl-nl/ship</a>',
+      installCache();
+      nock(ADMIN_ORIGIN).get(`/config/${org}/sat/`).reply(503);
+      const { context } = createTestContext();
+      await assert.rejects(
+        handler(context, {
+          request: request(`/${org}/sat/page`), org, site: 'sat', path: '/page', queryString: '',
+        }),
+        (e) => e.statusCode === 502,
       );
     });
   });

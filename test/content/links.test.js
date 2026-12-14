@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import assert from 'node:assert/strict';
+import { dom, parseDaHtml } from '../../src/content/dom.js';
 import { localizeHref, localizeLinks } from '../../src/content/links.js';
 
 const target = {
@@ -56,62 +57,54 @@ describe('localizeHref', () => {
 
   it('never turns a path into a protocol-relative link', () => {
     const root = { ...target, locale: '/', folders: ['/'] };
-    for (const rest of ['//evil.example/x', '/\\evil.example/x', '/&#47;evil.example/x', '/&#92;evil.example/x', '/\t/evil.example/x', '/\n/evil.example/x']) {
+    for (const rest of ['//evil.example/x', '/\\evil.example/x', '/\t/evil.example/x', '/\n/evil.example/x']) {
       assert.equal(localizeHref(`/en-nl${rest}`, root), `/en-nl${rest}`, rest);
     }
   });
 });
 
 describe('localizeLinks', () => {
+  const run = (html, t = target) => {
+    const { doc, serialize } = parseDaHtml(html, dom);
+    const changed = localizeLinks(doc, t);
+    return { changed, html: serialize() };
+  };
+
   it('rewrites hrefs and link text that repeats the link', () => {
-    const html = '<p><a href="/en-nl/a?x=1&amp;y=2">/en-nl/a?x=1&amp;y=2</a> '
-      + '<a class="b" href="/en-nl/b" title="t">Read more</a> <a href="/other">o</a> <a name="n">n</a></p>';
+    const { changed, html } = run('<p><a href="/en-nl/a?x=1&amp;y=2"> /en-nl/a?x=1&amp;y=2 </a> '
+      + '<a class="b" href="/en-nl/b" title="t">Read more</a> <a href="/other">o</a> <a name="n">n</a></p>');
+    assert.equal(changed, true);
     assert.equal(
-      localizeLinks(html, target),
-      '<p><a href="/nl-nl/a?x=1&amp;y=2">/nl-nl/a?x=1&amp;y=2</a> '
+      html,
+      '<p><a href="/nl-nl/a?x=1&amp;y=2"> /nl-nl/a?x=1&amp;y=2 </a> '
       + '<a class="b" href="/nl-nl/b" title="t">Read more</a> <a href="/other">o</a> <a name="n">n</a></p>',
     );
   });
 
   it('keeps formatted link text', () => {
     assert.equal(
-      localizeLinks('<a href="/en-nl/a"><strong>/en-nl/a</strong></a>', target),
+      run('<a href="/en-nl/a"><strong>/en-nl/a</strong></a>').html,
       '<a href="/nl-nl/a"><strong>/en-nl/a</strong></a>',
     );
   });
 
-  it('leaves scripts, templates, comments and other tags unchanged', () => {
-    const html = '<script>const m = \'<a href="/en-nl/api">x</a>\';</script>'
-      + '<template><a href="/en-nl/t">/en-nl/t</a></template><!-- <a href="/en-nl/c">c</a> -->'
-      + '<abbr title="x" href="/en-nl/x">x</abbr><a href="">e</a><A HREF="/en-nl/u">/en-nl/u</A >';
-    assert.equal(
-      localizeLinks(html, target),
-      '<script>const m = \'<a href="/en-nl/api">x</a>\';</script>'
-      + '<template><a href="/en-nl/t">/en-nl/t</a></template><!-- <a href="/en-nl/c">c</a> -->'
-      + '<abbr title="x" href="/en-nl/x">x</abbr><a href="">e</a><A HREF="/nl-nl/u">/nl-nl/u</A >',
-    );
-  });
-
-  it('keeps text that is not directly closed by the link', () => {
-    assert.equal(localizeLinks('<a href="/en-nl/a">/en-nl/a', target), '<a href="/nl-nl/a">/en-nl/a');
-  });
-
   it('copies $ sequences in link text literally', () => {
-    assert.equal(
-      localizeLinks('<a href="/en-nl/a$$b$&amp;">/en-nl/a$$b$&amp;</a>', target),
-      '<a href="/nl-nl/a$$b$&amp;">/nl-nl/a$$b$&amp;</a>',
-    );
+    assert.equal(run('<a href="/en-nl/a$$b">/en-nl/a$$b</a>').html, '<a href="/nl-nl/a$$b">/nl-nl/a$$b</a>');
   });
 
-  it('keeps entities in the rest of the link as they are', () => {
-    assert.equal(
-      localizeLinks('<a href="/en-nl/s?q=&quot;p&quot;&amp;n=&#39;1&#39;"> /en-nl/s?q=&quot;p&quot;&amp;n=&#39;1&#39; </a>', target),
-      '<a href="/nl-nl/s?q=&quot;p&quot;&amp;n=&#39;1&#39;"> /nl-nl/s?q=&quot;p&quot;&amp;n=&#39;1&#39; </a>',
-    );
+  it('leaves links in scripts, templates and the DA system metadata unchanged', () => {
+    const html = '<body><main><script>const m = \'<a href="/en-nl/api">x</a>\';</script>'
+      + '<template><a href="/en-nl/t">t</a></template><!-- <a href="/en-nl/c">c</a> --></main>'
+      + '<div class="da-metadata"><div><div><a href="/en-nl/m">m</a></div></div></div></body>';
+    assert.deepEqual(run(html), { changed: false, html });
+  });
+
+  it('reports no change when no link moves', () => {
+    assert.equal(run('<a href="/other">x</a>').changed, false);
   });
 
   it('does nothing without links-from folders', () => {
     const html = '<a href="/en-nl/a">x</a>';
-    assert.equal(localizeLinks(html, { ...target, linksFrom: [] }), html);
+    assert.deepEqual(run(html, { ...target, linksFrom: [] }), { changed: false, html });
   });
 });

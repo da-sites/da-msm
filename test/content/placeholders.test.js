@@ -9,76 +9,209 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+/* eslint-disable no-script-url */
 import assert from 'node:assert/strict';
+import { dom, parseDaHtml } from '../../src/content/dom.js';
 import {
-  loadPlaceholders, replaceInHtml, replaceInJson,
+  hasTokens, loadPlaceholders, mayHaveTokens, replaceInDocument, replaceInJson,
 } from '../../src/content/placeholders.js';
 import {
   content, createTestContext, setup, teardown,
 } from '../utils.js';
 
-const nl = new Map(Object.entries({
-  country: 'Nederland', cc: 'nl-nl', brand: 'Brand & <Co> "NL"', empty: '',
-}));
+const values = (obj) => new Map(Object.entries(obj));
+const doc = (main) => `<body><header></header><main>${main}</main><footer></footer></body>`;
+const expand = (html, vals) => {
+  const { doc: parsed, serialize } = parseDaHtml(html, dom);
+  const changed = replaceInDocument(parsed, values(vals), dom);
+  return { changed, html: serialize() };
+};
+const parse = (html) => parseDaHtml(html, dom).doc;
+const errorOf = (fn) => {
+  try {
+    fn();
+  } catch (e) {
+    assert.equal(e.statusCode, 422);
+    return e.message;
+  }
+  return undefined;
+};
 
-describe('replaceInHtml', () => {
-  it('replaces placeholders wherever they are, escaping values', () => {
-    const html = '<h1 class="{{cc}}">Ship to {{ country }}</h1>'
-      + '<img src="/media/{{cc}}.png" alt="Map of {{country}}" title="{{brand}}">'
-      + '<a href="https://main--fx--acme.aem.page/{{cc}}/ship?c=%7B%7Bcc%7D%7D&amp;d=%7B%7B%20cc%20%7D%7D">{{brand}}</a>'
-      + '<p>a{{empty}}b</p><p>{{\ncc\n}} /%7b%7bcc%7d%7d</p>';
-    assert.deepEqual(replaceInHtml(html, nl), {
-      content: '<h1 class="nl-nl">Ship to Nederland</h1>'
-        + '<img src="/media/nl-nl.png" alt="Map of Nederland" title="Brand &amp; &lt;Co&gt; &quot;NL&quot;">'
-        + '<a href="https://main--fx--acme.aem.page/nl-nl/ship?c=nl-nl&amp;d=nl-nl">Brand &amp; &lt;Co&gt; &quot;NL&quot;</a>'
-        + '<p>ab</p><p>nl-nl /nl-nl</p>',
-      unresolved: 0,
-    });
-  });
-
-  it('leaves unknown keys and partial braces unchanged and counts unknown keys', () => {
-    const html = '<p>{{missing}} {{country}} {{ 1bad }} {{country</p><a href="/%7B%7Bnope%7D%7D">x</a>';
-    assert.deepEqual(replaceInHtml(html, nl), {
-      content: '<p>{{missing}} Nederland {{ 1bad }} {{country</p><a href="/%7B%7Bnope%7D%7D">x</a>',
-      unresolved: 2,
-    });
-  });
-
-  it('does not expand placeholders inside values', () => {
-    const values = new Map([['a', '{{b}}'], ['b', 'x']]);
-    assert.equal(replaceInHtml('<p>{{a}}</p>', values).content, '<p>{{b}}</p>');
-  });
-
-  it('counts every unresolved token', () => {
-    const html = `<p>/${'{{x}}'.repeat(5000)} text</p>`;
-    assert.equal(replaceInHtml(html, nl).unresolved, 5000);
+describe('placeholders - detection', () => {
+  it('finds tokens, encoded tokens and tokens split by formatting', () => {
+    assert.equal(hasTokens('<p>{{ country }}</p>'), true);
+    assert.equal(hasTokens('<p>{{ not a key }}</p>'), false);
+    assert.equal(mayHaveTokens('<a href="/%7B%7Bx%7D%7D">', false), true);
+    assert.equal(mayHaveTokens('<p>{{<em>x</em>}}</p>', false), true);
+    assert.equal(mayHaveTokens('{"a":"%7B%7Bx%7D%7D"}', true), false);
+    assert.equal(mayHaveTokens('', false), false);
   });
 });
 
-describe('replaceInJson', () => {
-  it('replaces string values without escaping and keeps keys, numbers and : properties', () => {
-    const json = {
-      ':type': 'sheet',
-      ':note': '{{country}}',
-      total: 1,
-      data: [{
-        '{{country}}': 'Ship to {{brand}} {{nope}}', url: '/{{cc}}/x', n: 2, b: null,
-      }],
-    };
-    const { content: out, unresolved } = replaceInJson(JSON.stringify(json), nl);
-    assert.deepEqual(JSON.parse(out), {
-      ':type': 'sheet',
-      ':note': '{{country}}',
-      total: 1,
-      data: [{
-        '{{country}}': 'Ship to Brand & <Co> "NL" {{nope}}', url: '/nl-nl/x', n: 2, b: null,
-      }],
-    });
-    assert.equal(unresolved, 1);
+describe('placeholders - HTML', () => {
+  it('replaces only the token in surrounding text and keeps the page shape', () => {
+    const { changed, html } = expand(doc('<h1>Paginatitel | Brand {{country}}</h1>'), { country: 'Nederland' });
+    assert.equal(changed, true);
+    assert.ok(html.startsWith('<body>'));
+    assert.equal(parse(html).querySelector('h1').textContent, 'Paginatitel | Brand Nederland');
   });
 
-  it('returns null for invalid JSON', () => {
-    assert.equal(replaceInJson('{{country}', nl), null);
+  it('keeps full documents and fragments in their shape', () => {
+    const full = expand('<!DOCTYPE html><html><head></head><body><p>{{c}}</p></body></html>', { c: 'X' }).html;
+    assert.equal(full, '<!DOCTYPE html>\n<html><head></head><body><p>X</p></body></html>');
+    assert.equal(expand('<p>{{c}}</p>', { c: 'X' }).html, '<p>X</p>');
+    assert.equal(expand('<html><body><p>{{c}}</p></body></html>', { c: 'X' }).html, '<html><head></head><body><p>X</p></body></html>');
+  });
+
+  it('keeps unrelated attribute values and serializes the same way twice', () => {
+    const html = '<body><img alt="&amp;copy; a &amp; b" title="say &quot;hi&quot;" src="/i.png?a=1&amp;b=2">'
+      + '<a href="/x?a=1&amp;b=&quot;2&quot;" title="{{c}}">t &amp; u &lt;v&gt;</a>'
+      + '<template><a href="/x?q=&amp;copy;">{{c}}</a></template></body>';
+    const { doc: parsed, serialize } = parseDaHtml(html, dom);
+    replaceInDocument(parsed, values({ c: 'X' }), dom);
+    const expected = html.replace('{{c}}', 'X');
+    assert.equal(serialize(), expected);
+    assert.equal(serialize(), expected);
+  });
+
+  it('reads the page shape from its start, not from tags in scripts or comments', () => {
+    const body = '<body><p>{{c}}</p><script>const s = "<html>";</script><!-- <html> --></body>';
+    assert.equal(expand(body, { c: 'X' }).html, '<body><p>X</p><script>const s = "<html>";</script><!-- <html> --></body>');
+    const fragment = '<p>{{c}}</p><script>const s = "<body>";</script>';
+    assert.equal(expand(fragment, { c: 'X' }).html, '<p>X</p><script>const s = "<body>";</script>');
+  });
+
+  it('resolves text, metadata, alt, title and link segments', () => {
+    const vals = { country: 'Côte d\'Ivoire', countryCode: 'en-ci' };
+    const html = doc(`
+      <div class="metadata"><div><div>title</div><div>Brand {{ country }}</div></div>
+      <div><div>canonical</div><div>/shipping/{{countryCode}}</div></div></div>
+      <p><a href="https://www.brand.example/shipping/{{countryCode}}/x.html?c={{countryCode}}#{{countryCode}}" title="{{country}}">Help</a></p>
+      <img src="/img/{{countryCode}}.png" alt="{{country}} map">`);
+    const out = parse(expand(html, vals).html);
+    const metaCells = out.querySelectorAll('.metadata > div > div:last-child');
+    assert.equal(metaCells[0].textContent, 'Brand Côte d\'Ivoire');
+    assert.equal(metaCells[1].textContent, '/shipping/en-ci');
+    const link = out.querySelector('a');
+    assert.equal(link.getAttribute('href'), 'https://www.brand.example/shipping/en-ci/x.html?c=en-ci#en-ci');
+    assert.equal(link.getAttribute('title'), 'Côte d\'Ivoire');
+    assert.equal(out.querySelector('img').getAttribute('src'), '/img/en-ci.png');
+    assert.equal(out.querySelector('img').getAttribute('alt'), 'Côte d\'Ivoire map');
+  });
+
+  it('leaves tokens in unsupported places unchanged', () => {
+    const html = doc(`
+      <p aria-label="{{country}}" data-x="{{country}}" style="--c: {{code}}" onclick="{{code}}" title="{{country}}">x</p>
+      <picture><source srcset="/img/{{code}}.webp 1x" src="/s/{{code}}"></picture>
+      <link href="/l/{{code}}"><iframe src="/f/{{code}}"></iframe>
+      <script>var c = '{{country}}';</script>
+      <template><p>{{country}}</p></template>`);
+    const { changed, html: out } = expand(html, { country: 'Tonga', code: 'to' });
+    assert.equal(changed, false);
+    const result = parse(out);
+    const p = result.querySelector('main > p');
+    ['aria-label', 'data-x', 'title'].forEach((name) => assert.equal(p.getAttribute(name), '{{country}}'));
+    assert.equal(p.getAttribute('style'), '--c: {{code}}');
+    assert.equal(p.getAttribute('onclick'), '{{code}}');
+    assert.equal(result.querySelector('source').getAttribute('srcset'), '/img/{{code}}.webp 1x');
+    assert.equal(result.querySelector('source').getAttribute('src'), '/s/{{code}}');
+    assert.equal(result.querySelector('link').getAttribute('href'), '/l/{{code}}');
+    assert.equal(result.querySelector('iframe').getAttribute('src'), '/f/{{code}}');
+    assert.ok(result.querySelector('script').textContent.includes('{{country}}'));
+  });
+
+  it('keeps allowed punctuation literal', () => {
+    const v = 'Côte d\'Ivoire, St. Kitts-Nevis 2';
+    const a = parse(expand(doc('<p><a href="/x" title="{{v}}">{{v}}</a></p>'), { v }).html).querySelector('a');
+    assert.equal(a.textContent, v);
+    assert.equal(a.getAttribute('title'), v);
+  });
+
+  it('resolves links whose braces were URL-encoded', () => {
+    const html = doc(`<a href="https://www.brand.example/tracking/%7B%7BcountryCode%7D%7D/t.html">a</a>
+      <a href="/x/%7b%7b%20countryCode%20%7d%7d?q=%7B">b</a><a href="/y/%7Bnot%7D">c</a>`);
+    const [a, b, c] = parse(expand(html, { countryCode: 'en-to' }).html).querySelectorAll('a');
+    assert.equal(a.getAttribute('href'), 'https://www.brand.example/tracking/en-to/t.html');
+    assert.equal(b.getAttribute('href'), '/x/en-to?q=%7B');
+    assert.equal(c.getAttribute('href'), '/y/%7Bnot%7D');
+  });
+
+  it('applies link rules to URL-looking text', () => {
+    const ok = expand(doc('<p>https://www.brand.example/{{ code }}/x.html</p><p>/shipping/{{code}}</p><p>Visit {{c}}</p>'), { code: 'en-to', c: 'Côte d\'Ivoire' });
+    const ps = [...parse(ok.html).querySelectorAll('p')].map((el) => el.textContent);
+    assert.deepEqual(ps, ['https://www.brand.example/en-to/x.html', '/shipping/en-to', 'Visit Côte d\'Ivoire']);
+    assert.ok(errorOf(() => expand(doc('<p>/shipping/{{c}}</p>'), { c: 'Côte d\'Ivoire' })).includes('in a link may only contain'));
+    assert.ok(errorOf(() => expand(doc('<p>https://{{c}}.brand.example/x</p>'), { c: 'to' })).includes('must come after'));
+  });
+
+  it('leaves DA system metadata untouched', () => {
+    const meta = '<div class="da-metadata"><div><div>note</div><div>{{country}}</div></div></div>';
+    const out = parse(expand(`<body><main><p>{{country}}</p></main>${meta}</body>`, { country: 'Tonga' }).html);
+    assert.equal(out.querySelector('main p').textContent, 'Tonga');
+    assert.ok(out.querySelector('.da-metadata').textContent.includes('{{country}}'));
+  });
+
+  it('reports missing values, unsafe link use and split tokens', () => {
+    const run = (main, vals = {}) => errorOf(() => expand(doc(main), vals));
+    assert.ok(run('<h1>{{country}}</h1>').includes('missing value for {{country}} (text in <h1>)'));
+    assert.ok(run('<a href="/x/{{nope}}">x</a>').includes('missing value for {{nope}} (href on <a>)'));
+    assert.ok(run('<div><div class="hero"><div><p>{{country}}</p></div></div></div>').includes('(text in <p> in hero block)'));
+    assert.ok(run('<a href="{{u}}">x</a>', { u: 'to' }).includes('{{u}} must come after the start of a link'));
+    assert.ok(run('<a href=" {{u}}/x">x</a>', { u: 'to' }).includes('{{u}} must come after the start of a link'));
+    assert.ok(run('<a href="https://{{u}}.brand.example/x">x</a>', { u: 'to' }).includes('{{u}} must come after'));
+    assert.ok(run('<a href="https://brand.example{{u}}">x</a>', { u: 'to' }).includes('{{u}} must come after'));
+    assert.ok(run('<a href="mailto:{{u}}@brand.example">x</a>', { u: 'to' }).includes('{{u}} must come after'));
+    assert.ok(run('<a href="//{{u}}.brand.example/x">x</a>', { u: 'to' }).includes('{{u}} must come after'));
+    assert.ok(run('<a href="javascript:{{u}}">x</a>', { u: 'to' }).includes('{{u}} must come after'));
+    assert.equal(run('<a href="//brand.example/{{u}}">x</a>', { u: 'to' }), undefined);
+    assert.equal(run('<a href="https://brand.example/{{u}}">x</a>', { u: 'to' }), undefined);
+    assert.ok(run('<a href="/x/{{u}}">x</a>', { u: 'Côte d\'Ivoire' }).includes('{{u}} in a link may only contain'));
+    assert.ok(run('<img src="/x/{{u}}.png">', { u: 'a.b' }).includes('{{u}} in a link may only contain'));
+    assert.ok(run('<p>{{<strong>country</strong>}}</p>', { country: 'Tonga' }).includes('split by formatting (<p>)'));
+    assert.ok(run('<ul><li>a {{coun<em>try</em>}} b</li></ul>', { country: 'Tonga' }).includes('split by formatting (<li>)'));
+    assert.ok(run('<span>{{coun<em>try</em>}}</span>', { country: 'Tonga' }).includes('split by formatting'));
+    assert.equal(run('<p>Price {{ 1 }} and a lone }} brace</p>'), undefined);
+  });
+
+  it('reports no change for a page without placeholders', () => {
+    assert.equal(expand(doc('<p>plain</p>'), {}).changed, false);
+  });
+});
+
+describe('placeholders - JSON', () => {
+  const sheet = (rows) => ({
+    total: rows.length, offset: 0, limit: rows.length, data: rows,
+  });
+
+  it('replaces string cells across tabs and preserves types and bookkeeping', () => {
+    const json = {
+      ':names': ['a', 'b'],
+      ':type': 'multi-sheet',
+      a: sheet([{
+        title: 'Brand {{country}}', n: 1, ok: true, empty: null,
+      }]),
+      b: sheet([{ path: '/x/{{code}}', q: 'say "{{country}}"' }]),
+    };
+    const out = JSON.parse(replaceInJson(JSON.stringify(json), values({ country: 'Côte d\'Ivoire', code: 'en-ci' })));
+    assert.deepEqual(out[':names'], ['a', 'b']);
+    assert.equal(out.a.total, 1);
+    assert.deepEqual(out.a.data[0], {
+      title: 'Brand Côte d\'Ivoire', n: 1, ok: true, empty: null,
+    });
+    assert.deepEqual(out.b.data[0], { path: '/x/en-ci', q: 'say "Côte d\'Ivoire"' });
+  });
+
+  it('reports missing values and link rules with their location', () => {
+    const missing = JSON.stringify({ ':names': ['a'], a: sheet([{ title: '{{nope}}' }]) });
+    assert.ok(errorOf(() => replaceInJson(missing, values({}))).includes('a.data[0].title'));
+    const link = JSON.stringify({ ':names': ['a'], a: sheet([{ url: '/x/{{country}}' }]) });
+    const message = errorOf(() => replaceInJson(link, values({ country: 'Côte d\'Ivoire' })));
+    assert.ok(message.includes('in a link may only contain') && message.includes('a.data[0].url'));
+  });
+
+  it('returns null for invalid JSON or JSON without placeholders', () => {
+    assert.equal(replaceInJson('{{country}', values({})), null);
+    assert.equal(replaceInJson('{"a":"x"}', values({})), null);
   });
 });
 
@@ -86,99 +219,77 @@ describe('loadPlaceholders', () => {
   beforeEach(setup);
   afterEach(teardown);
 
-  const load = (sites) => {
+  const PATH = '/nl-nl/placeholders.json';
+  const load = (required) => {
     const { context } = createTestContext();
-    return loadPlaceholders(context, { org: 'acme' }, sites, '/nl-nl/placeholders.json', new Headers());
+    return loadPlaceholders(context, { org: 'acme', site: 'sat' }, PATH, new Headers(), required);
   };
-
-  it('merges the chain with the nearest site winning', async () => {
-    content()
-      .get('/acme/sat/nl-nl/placeholders.json')
-      .reply(200, {
-        data: [{ Key: 'country', Text: 'Nederland' }, { Key: 'bad', Text: '<b>' }, null, { key: 'blank' }],
-      })
-      .get('/acme/base/nl-nl/placeholders.json')
-      .reply(200, {
-        ':type': 'multi-sheet',
-        ':names': ['data'],
-        data: {
-          data: [
-            { key: 'country', value: 'Netherlands' },
-            { key: 'cc', value: 'nl-nl' },
-            { key: 'bad', value: 'ok' },
-            { key: 'gone', value: '<x>' },
-            { key: 'Not a key', value: 'x' },
-            { key: '', value: 'x' },
-            { key: 'num', value: 3 },
-          ],
-        },
-      })
-      .get('/acme/top/nl-nl/placeholders.json')
-      .reply(404);
-    const values = await load(['sat', 'base', 'top']);
-    assert.deepEqual([...values], [
-      ['country', 'Nederland'], ['cc', 'nl-nl'], ['bad', '<b>'], ['gone', '<x>'],
-      ['Not a key', 'x'], ['num', '3'], ['blank', ''],
-    ]);
+  const reply = (body, status = 200) => content().get(`/acme/sat${PATH}`).reply(status, body);
+  const sheet = (rows, extra = {}) => ({
+    total: rows.length, offset: 0, limit: rows.length, data: rows, ...extra,
   });
 
-  it('returns no values when no site has the sheet', async () => {
-    content().get('/acme/sat/nl-nl/placeholders.json').reply(404);
-    const values = await load(['sat']);
-    assert.equal(values.size, 0);
+  it('reads key/value and Key/Text rows and skips blank rows', async () => {
+    reply(sheet([{ key: 'a', value: 'b' }, { Key: 'c', Text: 'd' }, { key: '', value: '' }]));
+    assert.deepEqual([...await load()], [['a', 'b'], ['c', 'd']]);
   });
 
-  it('fails with 422 when a configured sheet is in no site', async () => {
-    content()
-      .get('/acme/sat/nl-nl/placeholders.json').reply(404)
-      .get('/acme/base/nl-nl/placeholders.json')
-      .reply(404);
-    const { context } = createTestContext();
-    await assert.rejects(
-      loadPlaceholders(context, { org: 'acme' }, ['sat', 'base'], '/nl-nl/placeholders.json', new Headers(), true),
-      (e) => e.statusCode === 422 && e.message === 'placeholders sheet /nl-nl/placeholders.json not found',
-    );
+  it('reads the first sheet of a multi-sheet workbook', async () => {
+    reply({ ':type': 'multi-sheet', ':names': ['one', 'two'], one: sheet([{ key: 'a', value: 'b' }]) });
+    assert.deepEqual([...await load()], [['a', 'b']]);
   });
 
-  it('accepts a configured sheet found in an ancestor', async () => {
-    content()
-      .get('/acme/sat/nl-nl/placeholders.json').reply(404)
-      .get('/acme/base/nl-nl/placeholders.json')
-      .reply(200, { data: [{ key: 'x', value: 'y' }] });
-    const { context } = createTestContext();
-    const values = await loadPlaceholders(context, { org: 'acme' }, ['sat', 'base'], '/nl-nl/placeholders.json', new Headers(), true);
-    assert.equal(values.get('x'), 'y');
+  it('accepts names in any script with limited punctuation', async () => {
+    const ok = ['Côte d\'Ivoire', 'Nederland', 'São Tomé', 'Ελλάδα', '日本', 'Saint-Martin, Fr.', 'Zone 3'];
+    reply(sheet(ok.map((value, i) => ({ key: `k${i}`, value }))));
+    assert.deepEqual([...(await load()).values()], ok);
   });
 
-  it('accepts a sheet without rows', async () => {
-    content().get('/acme/sat/nl-nl/placeholders.json').reply(200, { data: [] });
-    assert.equal((await load(['sat'])).size, 0);
+  it('returns null when the sheet is missing, and fails if it is required', async () => {
+    reply('', 404);
+    assert.equal(await load(), null);
+    reply('', 404);
+    await assert.rejects(load(true), (e) => e.statusCode === 422 && e.message === `placeholders sheet ${PATH} not found`);
   });
 
-  for (const [name, reply] of [
-    ['an error status', (scope) => scope.reply(500)],
-    ['a network error', (scope) => scope.replyWithError('down')],
-    ['invalid JSON', (scope) => scope.reply(200, 'nope')],
-    ['JSON null', (scope) => scope.reply(200, 'null', { 'Content-Type': 'application/json' })],
-    ['a sheet without a data array', (scope) => scope.reply(200, { data: {} })],
-    ['a multi-sheet without names', (scope) => scope.reply(200, { ':type': 'multi-sheet' })],
-  ]) {
-    it(`fails with 502 on ${name}`, async () => {
-      reply(content().get('/acme/sat/nl-nl/placeholders.json'));
-      await assert.rejects(
-        load(['sat']),
-        (e) => e.statusCode === 502 && e.message.includes('/acme/sat/nl-nl/placeholders.json'),
-      );
+  const invalid = [
+    ['a duplicate key', sheet([{ key: 'a', value: '1' }, { key: 'a', value: '2' }]), 'duplicates key "a"'],
+    ['an invalid key', sheet([{ key: '1a', value: 'x' }]), 'invalid key'],
+    ['a value without a key', sheet([{ value: 'x' }]), 'invalid key ""'],
+    ['a missing value', sheet([{ key: 'a' }]), 'no value'],
+    ['an empty value', sheet([{ key: 'a', value: '' }]), 'has no value for "a"'],
+    ['a non-text value', sheet([{ key: 'a', value: 3 }]), 'must be text'],
+    ['a malformed row', sheet([null]), 'is malformed'],
+    ['an incomplete sheet', sheet([{ key: 'a', value: 'x' }], { total: 5 }), 'incomplete'],
+    ['a sheet without rows', { rows: [] }, 'not a valid sheet'],
+    ['invalid JSON', 'nope', 'not a valid sheet'],
+  ];
+  for (const [name, body, message] of invalid) {
+    it(`fails with 422 on ${name}`, async () => {
+      reply(body);
+      await assert.rejects(load(), (e) => e.statusCode === 422 && e.message.includes(message));
     });
   }
 
-  it('names the status of a failed load', async () => {
-    content().get('/acme/sat/nl-nl/placeholders.json').reply(503);
-    await assert.rejects(load(['sat']), (e) => e.message.endsWith('(503)'));
+  it('rejects values outside the allowed characters', async () => {
+    const unsafe = [
+      '<b>x</b>', 'a"b', 'a&b', 'javascript:alert(1)', 'https://a.com', 'a/b', 'a\\b', 'a=b',
+      'a?b', 'a#b', '50%', '{{b}}', 'a}b', 'line\nbreak', 'tab\there', 'a\u0000', 'x'.repeat(101),
+    ];
+    for (const value of unsafe) {
+      reply(sheet([{ key: 'a', value }]));
+      // eslint-disable-next-line no-await-in-loop
+      await assert.rejects(load(), (e) => e.message.includes('may only contain letters, digits, spaces'), value);
+    }
   });
 
-  it('names a network error', async () => {
-    content().get('/acme/sat/nl-nl/placeholders.json').replyWithError('down');
-    await assert.rejects(load(['sat']), (e) => e.message.endsWith('(network error)'));
-  });
+  for (const [name, replyWith] of [
+    ['an error status', (scope) => scope.reply(500)],
+    ['a network error', (scope) => scope.replyWithError('down')],
+  ]) {
+    it(`fails with 502 on ${name}`, async () => {
+      replyWith(content().get(`/acme/sat${PATH}`));
+      await assert.rejects(load(), (e) => e.statusCode === 502 && e.message.includes(PATH));
+    });
+  }
 });

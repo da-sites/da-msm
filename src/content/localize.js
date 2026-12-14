@@ -10,64 +10,71 @@
  * governing permissions and limitations under the License.
  */
 import { isHtml, isJson } from '../lib/http.js';
+import { dom, parseDaHtml } from './dom.js';
 import { localizeLinks } from './links.js';
 import {
-  hasTokens, loadPlaceholders, replaceInHtml, replaceInJson,
+  loadPlaceholders, mayHaveTokens, replaceInDocument, replaceInJson,
 } from './placeholders.js';
+
+async function getValues(context, info, locale, headers) {
+  if (!locale.placeholders) {
+    throw Object.assign(
+      new Error(`msm-locales: placeholders for ${locale.locale} must be a .json path in the site`),
+      { statusCode: 422 },
+    );
+  }
+  return loadPlaceholders(context, info, locale.placeholders, headers, locale.placeholdersRequired);
+}
+
+async function transform(context, info, body, html, locale, headers) {
+  const { org, site } = info;
+  const tokens = mayHaveTokens(body, !html);
+  const values = tokens ? await getValues(context, info, locale, headers) : null;
+  if (!html) {
+    return values ? replaceInJson(body, values) : null;
+  }
+  const target = { ...locale, org, site };
+  if (!values && !target.linksFrom.length) {
+    return null;
+  }
+  const { doc, serialize } = parseDaHtml(body, dom);
+  const replaced = values ? replaceInDocument(doc, values, dom) : false;
+  const moved = localizeLinks(doc, target);
+  // Only serialize when something changed: linkedom can reorder attributes.
+  return replaced || moved ? serialize() : null;
+}
 
 /**
  * Replaces placeholders and localizes links in a successful HTML or JSON response for the
- * requested locale. Other responses are returned unchanged.
+ * requested locale, using the requested site's placeholder sheet. Other responses, and pages
+ * where nothing changes, are returned with their original content.
  *
  * @param {object} context context
- * @param {object} info request info
- * @param {Response} response selected direct or inherited response
+ * @param {object} info request info: `org`, `site`, `path`
+ * @param {Response} response the page
  * @param {object} locale matched `msm-locales` row, see `findLocale`
- * @param {string[]} sites the site and its ancestors, nearest first
  * @param {Headers} headers headers forwarded to the content origin
- * @returns {Promise<Response>} response
+ * @returns {Promise<{response: Response, changed: boolean}>} result
  */
-export async function localize(context, info, response, locale, sites, headers) {
-  const { log } = context;
-  const { org, site, path } = info;
+export async function localize(context, info, response, locale, headers) {
   const html = isHtml(response);
-  if (response.status !== 200 || !(html || isJson(response)) || path === locale.placeholders) {
-    return response;
+  if (response.status !== 200 || !(html || isJson(response)) || info.path === locale.placeholders) {
+    return { response, changed: false };
   }
 
   const body = await response.text();
-  let content = body;
-  let unresolved = 0;
-  if (hasTokens(body)) {
-    if (!locale.placeholders) {
-      throw Object.assign(
-        new Error(`msm-locales: placeholders for ${locale.locale} must be a .json path in the site`),
-        { statusCode: 422 },
-      );
-    }
-    const placeholders = await loadPlaceholders(
-      context,
-      info,
-      sites,
-      locale.placeholders,
-      headers,
-      locale.placeholdersRequired,
-    );
-    const replaced = html ? replaceInHtml(body, placeholders) : replaceInJson(body, placeholders);
-    ({ content, unresolved } = replaced ?? { content: body, unresolved: 0 });
-  }
-  if (html) {
-    content = localizeLinks(content, { ...locale, org, site });
-  }
-  if (unresolved) {
-    log.info(`${unresolved} placeholder(s) without a value in ${org}/${site}${path}`);
-  }
-
+  const content = await transform(context, info, body, html, locale, headers);
+  const changed = content !== null;
   const out = new Headers(response.headers);
-  ['Content-Length', 'ETag', 'Last-Modified'].forEach((name) => out.delete(name));
-  return new Response(content, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: out,
-  });
+  if (changed) {
+    ['Content-Length', 'ETag', 'Last-Modified'].forEach((name) => out.delete(name));
+  }
+  return {
+    response: new Response(changed ? content : body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: out,
+    }),
+    changed,
+  };
 }
