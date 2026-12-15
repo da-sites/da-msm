@@ -12,6 +12,7 @@
 import { Router } from './router/Router.js';
 import contentHandler from './content/handler.js';
 import localizeHandler from './localize/handler.js';
+import connectorsHandler from './gateway/connectors.js';
 import { createContext } from './support/context.js';
 import catchAll from './wrappers/catch-all.js';
 
@@ -21,6 +22,7 @@ import catchAll from './wrappers/catch-all.js';
  */
 export const router = new Router()
   .add('/localize/:org/:site/*', localizeHandler)
+  .add('/connectors', connectorsHandler)
   .add('/:org/:site/*', contentHandler);
 
 /**

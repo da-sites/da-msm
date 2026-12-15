@@ -32,6 +32,12 @@ export default defineConfig((ctx) => {
           env: {
             CONTENT_ORIGIN: bindings.text('https://stage-content.da.live'),
             ADMIN_ORIGIN: bindings.text('https://stage-admin.da.live'),
+            CONNECTORS: bindings.json({
+              sample: {
+                version: '1.0.0',
+                integrity: 'sha384-YkSnem/1c66adKoI2Wmbsa/JIslfmt9PvWc3+HfeG+fZU1dRPKmRnHTJUa0arNHx',
+              },
+            }),
           },
         },
       };
@@ -47,6 +53,7 @@ export default defineConfig((ctx) => {
             MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
             RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
             MAX_INHERITANCE_DEPTH: bindings.text('6'),
+            CONNECTORS: bindings.json({}),
           },
         },
       };

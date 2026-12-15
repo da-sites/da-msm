@@ -401,6 +401,8 @@ Optional tuning vars (positive integers; invalid or missing values fall back to 
 | `RESOLVED_CACHE_TTL_SECONDS` | `300` | Default `Cache-Control` max-age for cached and merged responses |
 | `MAX_INHERITANCE_DEPTH` | `6` | Maximum number of ancestors walked |
 
+`CONNECTORS` (JSON) is the hand-maintained allow list of translation connectors that the gateway serves, as `{ [id]: { version, integrity } }`. Production starts empty. Stage lists the `sample` connector from [adobe/aem-translation-connectors](https://github.com/adobe/aem-translation-connectors). Copy `version` and `integrity` from the connector's published `dist/connector.json`.
+
 Each environment deploys as a separate worker with its own `workers.dev` endpoint, so your site's content source configuration (`fstab.yaml` or the Configuration Service API) can point to the appropriate one.
 
 ## Code Layout
@@ -412,6 +414,7 @@ src/
   content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing,
                       locale placeholders and links
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
+  gateway/            translation gateway routes: /connectors, CORS, JSON error shape
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
@@ -423,6 +426,16 @@ route such as `/egress` before the `/:org/:site/*` content route. A handler is
 `(context, info) => Response`. `context` holds `env`, `settings`, `log` and `execCtx`. `info`
 holds `request`, the route variables (`org`, `site`, `path`) and `queryString`. An error with a
 `statusCode` becomes that status; any other error becomes a logged `500`.
+
+Gateway routes use `gatewayRoute` from `src/gateway/response.js`. It answers CORS preflights,
+rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use one JSON shape:
+`{ "error": "<code>", "message": "..." }`.
+
+### Translation gateway
+
+`GET /connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
+It is public and cached for 5 minutes. Browsers load each connector's manifest and entry from
+jsDelivr at that exact version.
 
 ## Development
 
