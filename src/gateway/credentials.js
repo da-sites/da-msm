@@ -69,7 +69,7 @@ async function create({ env }, { request }) {
   if (!manifest) {
     throw invalid(`connector ${connector} is not allowed`);
   }
-  if (!manifest.credentials?.some((c) => c.name === field)) {
+  if (!manifest.auth?.credentials?.some((c) => c.name === field)) {
     throw invalid(`connector ${connector} declares no credential ${field}`);
   }
 

@@ -16,7 +16,7 @@ import { env, setup, teardown } from '../utils.js';
 
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
 const MANIFEST = {
-  id: 'sample', version: '1.0.0', integrity: 'sha384-abc', credentials: [{ name: 'apiKey' }],
+  id: 'sample', version: '1.0.0', integrity: 'sha384-abc', auth: { credentials: [{ name: 'apiKey' }] },
 };
 
 function jsdelivr() {

@@ -18,7 +18,10 @@ import {
 
 const PATH = '/.da/loc/config/translation.json';
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
-const MANIFEST = { integrity: 'sha384-abc', credentials: [{ name: 'apiKey', required: true }] };
+const MANIFEST = {
+  integrity: 'sha384-abc',
+  auth: { profile: 'api-key-header', header: 'x-api-key', credentials: [{ name: 'apiKey', required: true }] },
+};
 const TOKEN = `x.${btoa(JSON.stringify({ user_id: 'u1@AdobeID' }))}.y`;
 
 function writable(actions = 'read,write', status = 200) {
