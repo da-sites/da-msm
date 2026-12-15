@@ -53,12 +53,20 @@ describe('gateway backend', () => {
       assert.equal(await canWrite(env(), 'tok', 'o', 's', PATH), true);
     });
 
-    it('denies read-only access and a 403', async () => {
+    it('denies read-only access, a 403, and a missing header', async () => {
       ping('o', 's', false);
       daHead('o', 's', 200, 'read');
       daHead('o', 's', 403);
+      daHead('o', 's', 404);
       assert.equal(await canWrite(env(), 'tok', 'o', 's', PATH), false);
       assert.equal(await canWrite(env(), 'tok', 'o', 's', PATH), false);
+      assert.equal(await canWrite(env(), 'tok', 'o', 's', PATH), false);
+    });
+
+    it('turns an unexpected status into backend-error', async () => {
+      ping('o', 's', false);
+      daHead('o', 's', 429);
+      await assert.rejects(canWrite(env(), 'tok', 'o', 's', PATH), { status: 502, code: 'backend-error' });
     });
 
     it('turns a 401 into unauthenticated', async () => {

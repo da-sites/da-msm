@@ -62,6 +62,12 @@ async function helix5Actions(env, token, org, site, path) {
     headers: { Authorization: `Bearer ${token}` },
   });
   checkStatus(res);
+  if (res.status === 403) {
+    return [];
+  }
+  if (res.status !== 200 && res.status !== 404) {
+    throw backendError(`source returned ${res.status}`);
+  }
   const header = res.headers.get('x-da-actions') || '';
   return header.slice(header.indexOf('=') + 1).split(',');
 }
