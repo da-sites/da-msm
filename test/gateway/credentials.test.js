@@ -187,7 +187,7 @@ describe('POST /credentials', () => {
     await assertError(await post({ ...BODY, field: 'token' }, fakeKv()), 400, 'invalid-request');
   });
 
-  it('leaves unexpected errors to the catch-all', async () => {
+  it('turns unexpected errors into a 500 in the gateway error shape', async () => {
     writable();
     manifest();
     const kv = fakeKv();
@@ -195,6 +195,8 @@ describe('POST /credentials', () => {
       throw new Error('kv down');
     };
     const res = await post(BODY, kv);
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
+    assert.deepEqual(await res.json(), { error: 'internal-error', message: 'internal error' });
     assert.equal(res.status, 500);
   });
 

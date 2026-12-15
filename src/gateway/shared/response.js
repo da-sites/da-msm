@@ -56,7 +56,8 @@ export function gatewayRoute(methods) {
       if (e instanceof GatewayError) {
         return errorResponse(e.status, e.code, e.message);
       }
-      throw e;
+      context.log.error(`unhandled gateway error: ${method} ${new URL(info.request.url).pathname}`, e);
+      return errorResponse(500, 'internal-error', 'internal error');
     }
   };
 }
