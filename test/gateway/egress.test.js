@@ -246,6 +246,30 @@ describe('POST /egress', () => {
     assert.equal(res.status, 413);
   });
 
+  it('caps a binary response at 10 MB after base64 encoding', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(200, Buffer.alloc(8 * 1024 * 1024), { 'Content-Type': 'application/octet-stream' });
+    const res = await egress(BODY);
+    assert.equal(res.status, 413);
+  });
+
+  it('measures a text request body in UTF-8 bytes', async () => {
+    const res = await egress(withRequest({ body: '\u00e9'.repeat(6 * 1024 * 1024) }));
+    assert.equal(res.status, 413);
+    assert.equal(res.body.error, 'payload-too-large');
+  });
+
+  it('bounds the checks by the deadline', async () => {
+    ping('s');
+    const realFetch = globalThis.fetch;
+    sinon.stub(globalThis, 'fetch').callsFake((url, opts) => (String(url).startsWith(ADMIN_ORIGIN)
+      ? new Promise(() => {})
+      : realFetch(url, opts)));
+    const res = await egress({ ...BODY, deadlineMs: 30 });
+    assert.equal(res.status, 504);
+    assert.equal(res.body.error, 'vendor-timeout');
+  });
+
   it('caps the request body at 10 MB', async () => {
     const res = await egress(withRequest({ body: 'x'.repeat(10 * 1024 * 1024 + 1) }));
     assert.equal(res.status, 413);

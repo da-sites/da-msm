@@ -20,6 +20,7 @@ import { GatewayError, gatewayRoute, json } from './response.js';
 const LOCATIONS_CONFIG = '/.da/loc/config/locations.json';
 const MAX_LOCATIONS = 50;
 const MAX_BODY = 10 * 1024 * 1024;
+const MAX_ENVELOPE = MAX_BODY + 1024 * 1024;
 const MAX_DEADLINE_MS = 30 * 1000;
 const MAX_REDIRECTS = 5;
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
@@ -74,12 +75,50 @@ function isText(contentType) {
     || type === 'application/javascript' || type === 'application/x-www-form-urlencoded';
 }
 
-async function readBody(request) {
-  if (Number(request.headers.get('Content-Length')) > MAX_BODY * 2) {
-    throw new GatewayError(413, 'payload-too-large', 'request is too large');
+function timeout() {
+  return new GatewayError(504, 'vendor-timeout', 'the deadline passed');
+}
+
+function tooLarge(what) {
+  return new GatewayError(413, 'payload-too-large', `${what} is larger than 10 MB`);
+}
+
+async function readLimited(stream, limit, what) {
+  const chunks = [];
+  let size = 0;
+  const reader = stream?.getReader();
+  const pump = async () => {
+    const { done, value } = await reader.read();
+    if (done) {
+      return;
+    }
+    size += value.length;
+    if (size > limit) {
+      reader.cancel().catch(() => {});
+      throw tooLarge(what);
+    }
+    chunks.push(value);
+    await pump();
+  };
+  if (reader) {
+    await pump();
   }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+async function readBody(request) {
+  if (Number(request.headers.get('Content-Length')) > MAX_ENVELOPE) {
+    throw tooLarge('request');
+  }
+  const bytes = await readLimited(request.body, MAX_ENVELOPE, 'request');
   try {
-    return await request.json();
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw invalid('body is not valid JSON');
   }
@@ -129,8 +168,9 @@ function parse(body) {
   if (payload && (method === 'GET' || method === 'HEAD')) {
     throw invalid(`a ${method} request has no body`);
   }
-  if (payload && payload.length > MAX_BODY) {
-    throw new GatewayError(413, 'payload-too-large', 'request.body is larger than 10 MB');
+  const encoded = payload && bodyEncoding !== 'base64' ? new TextEncoder().encode(payload) : payload;
+  if (encoded && encoded.length > MAX_BODY) {
+    throw tooLarge('request.body');
   }
   return {
     connector,
@@ -141,7 +181,7 @@ function parse(body) {
     url: target,
     method,
     headers,
-    body: payload && bodyEncoding === 'base64' ? decodeBase64(payload) : (payload || undefined),
+    body: payload && bodyEncoding === 'base64' ? decodeBase64(payload) : (encoded || undefined),
   };
 }
 
@@ -215,7 +255,8 @@ function outgoingHeaders(headers, auth) {
 
 async function respond(res) {
   if (Number(res.headers.get('Content-Length')) > MAX_BODY) {
-    throw new GatewayError(413, 'payload-too-large', 'vendor response is larger than 10 MB');
+    res.body?.cancel().catch(() => {});
+    throw tooLarge('vendor response');
   }
   const headers = {};
   for (const [name, value] of res.headers) {
@@ -223,11 +264,11 @@ async function respond(res) {
       headers[name] = value;
     }
   }
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const bytes = await readLimited(res.body, MAX_BODY, 'vendor response');
   const text = isText(res.headers.get('Content-Type'));
   const body = text ? new TextDecoder().decode(bytes) : encodeBase64(bytes);
-  if (body.length > MAX_BODY) {
-    throw new GatewayError(413, 'payload-too-large', 'vendor response is larger than 10 MB');
+  if (!text && body.length > MAX_BODY) {
+    throw tooLarge('vendor response');
   }
   return {
     status: res.status, headers, body, ...(text || !bytes.length ? {} : { bodyEncoding: 'base64' }),
@@ -258,7 +299,7 @@ async function send(target, headers, egressHosts, signal, hop) {
 async function forward(req, headers, egressHosts, deadline) {
   const remaining = deadline - Date.now();
   if (remaining <= 0) {
-    throw new GatewayError(504, 'vendor-timeout', 'deadline passed before the vendor call');
+    throw timeout();
   }
   const signal = AbortSignal.timeout(remaining);
   try {
@@ -274,16 +315,22 @@ async function forward(req, headers, egressHosts, deadline) {
   }
 }
 
-async function egress({ env, log }, { request }) {
-  const start = Date.now();
-  const token = bearerToken(request);
-  const req = parse(await readBody(request));
+async function withDeadline(promise, deadline) {
+  let timer;
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(timeout()), Math.max(deadline - Date.now(), 0));
+  });
+  try {
+    return await Promise.race([promise, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function run(env, token, req, deadline) {
   const {
     org, site, locations, connector,
   } = req;
-  if (!locations.length) {
-    throw denied('scope-required', 'scope.locations is empty');
-  }
   await checkWrite(env, token, org, site, locations);
   await checkScope(env, token, org, site, locations);
   const { config, manifest } = await resolveConnector(env, token, org, site, connector.id);
@@ -292,7 +339,19 @@ async function egress({ env, log }, { request }) {
   }
   const values = await resolveCredentials(env, org, config, connector.id, manifest);
   const headers = outgoingHeaders(req.headers, authHeaders(manifest.auth, values));
-  const result = await forward(req, headers, manifest.egressHosts, start + req.deadlineMs);
+  return forward(req, headers, manifest.egressHosts, deadline);
+}
+
+async function egress({ env, log }, { request }) {
+  const start = Date.now();
+  const token = bearerToken(request);
+  const req = parse(await readBody(request));
+  if (!req.locations.length) {
+    throw denied('scope-required', 'scope.locations is empty');
+  }
+  const deadline = start + req.deadlineMs;
+  const result = await withDeadline(run(env, token, req, deadline), deadline);
+  const { org, site, connector } = req;
   log.info(`egress ${org}/${site} ${connector.id}@${connector.version} ${req.method} ${req.url.host} ${result.status} ${Date.now() - start}ms`);
   return json(result, 200, { 'Cache-Control': 'no-store' });
 }
