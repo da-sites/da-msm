@@ -288,6 +288,10 @@ describe('POST /egress', () => {
       ['a relative location', { ...BODY, scope: { ...BODY.scope, locations: ['fr'] } }],
       ['a location with ..', { ...BODY, scope: { ...BODY.scope, locations: ['/fr/../x'] } }],
       ['a location with %', { ...BODY, scope: { ...BODY.scope, locations: ['/fr%2f'] } }],
+      ...['/fr\\..\\x', '/fr/./x', '/fr/.', '/fr?x', '/fr#x', '/fr\t/x', '//fr', '/fr//x', '', '/fr x', '/f\u00e9', 1].map((location) => [
+        `the location ${JSON.stringify(location)}`,
+        { ...BODY, scope: { ...BODY.scope, locations: [location] } },
+      ]),
       ['a bad deadline', { ...BODY, deadlineMs: -1 }],
       ['a bad url', withRequest({ url: 'nope' })],
       ['a bad method', withRequest({ method: 'TRACE' })],

@@ -43,8 +43,11 @@ function denied(code, message) {
 }
 
 function isLocation(path) {
-  return typeof path === 'string' && path.startsWith('/') && !path.includes('%')
-    && !path.split('/').includes('..');
+  if (path === '/') {
+    return true;
+  }
+  return typeof path === 'string' && /^(\/[A-Za-z0-9._-]+)+\/?$/.test(path)
+    && !path.split('/').some((segment) => segment === '.' || segment === '..');
 }
 
 function normalizePath(path) {
@@ -137,7 +140,7 @@ function parse(body) {
     throw invalid(`scope has more than ${MAX_LOCATIONS} locations`);
   }
   if (!scope.locations.every(isLocation)) {
-    throw invalid('scope.locations must be absolute paths without .. or %');
+    throw invalid('scope.locations must be paths of letters, digits, ., _, and - segments');
   }
   if (deadlineMs !== undefined && !(Number.isFinite(deadlineMs) && deadlineMs > 0)) {
     throw invalid('deadlineMs must be a positive number');
