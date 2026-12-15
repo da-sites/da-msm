@@ -267,7 +267,8 @@ async function respond(res) {
   const bytes = await readLimited(res.body, MAX_BODY, 'vendor response');
   const text = isText(res.headers.get('Content-Type'));
   const body = text ? new TextDecoder().decode(bytes) : encodeBase64(bytes);
-  if (!text && body.length > MAX_BODY) {
+  const size = text ? new TextEncoder().encode(body).length : body.length;
+  if (size > MAX_BODY) {
     throw tooLarge('vendor response');
   }
   return {

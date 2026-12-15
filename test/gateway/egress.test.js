@@ -253,6 +253,13 @@ describe('POST /egress', () => {
     assert.equal(res.status, 413);
   });
 
+  it('measures a decoded text response in UTF-8 bytes', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(200, Buffer.alloc(4 * 1024 * 1024, 0xff), { 'Content-Type': 'text/plain' });
+    const res = await egress(BODY);
+    assert.equal(res.status, 413);
+  });
+
   it('measures a text request body in UTF-8 bytes', async () => {
     const res = await egress(withRequest({ body: '\u00e9'.repeat(6 * 1024 * 1024) }));
     assert.equal(res.status, 413);
