@@ -20,7 +20,7 @@ import {
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
 const MANIFEST = {
   integrity: 'sha384-abc',
-  credentials: [{ name: 'apiKey', required: true }, { name: 'region' }],
+  auth: { profile: 'basic', credentials: [{ name: 'apiKey', required: true }, { name: 'region' }] },
 };
 
 function config(status, body) {
@@ -90,6 +90,19 @@ describe('GET /credential-health', () => {
     assert.deepEqual((await res.json()).connectors.sample, {
       apiKey: { status: 'invalid' },
       region: { status: 'invalid' },
+    });
+  });
+
+  it('reports a declared credential without a row as not set', async () => {
+    config(200, sheet({
+      connectors: [{ id: 'sample' }],
+      credentials: [{ connector: 'sample', field: 'apiKey', id: 'cred_a' }],
+    }));
+    manifest();
+    const res = await get('?org=o&site=s', fakeKv({ 'cred:cred_a': record('apiKey') }));
+    assert.deepEqual((await res.json()).connectors.sample, {
+      apiKey: { status: 'set' },
+      region: { status: 'not-set' },
     });
   });
 

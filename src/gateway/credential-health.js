@@ -29,7 +29,8 @@ async function connectorHealth(env, org, site, connector, credentialRows) {
     .filter((row) => row.connector === connector && row.field)
     .map((row) => [row.field, row.id?.trim()]));
   const manifest = await getManifest(env, connector);
-  const fields = new Set([...(manifest?.credentials ?? []).map((c) => c.name), ...ids.keys()]);
+  const declared = (manifest?.auth?.credentials ?? []).map((c) => c.name);
+  const fields = new Set([...declared, ...ids.keys()]);
   const entries = await Promise.all([...fields].map(async (field) => [
     field,
     { status: await fieldStatus(env, org, site, connector, field, ids.get(field)) },
