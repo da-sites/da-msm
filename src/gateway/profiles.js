@@ -12,7 +12,7 @@
 import { GatewayError } from './response.js';
 
 const profiles = {
-  'api-key-header': (auth, values) => ({ [auth.header]: values[auth.credential] }),
+  'api-key-header': (auth, values) => ({ [auth.header]: values[auth.credentials?.[0]?.name] }),
 };
 
 export function authHeaders(auth, values) {

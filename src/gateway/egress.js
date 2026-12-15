@@ -223,7 +223,7 @@ async function resolveConnector(env, token, org, site, id) {
 async function resolveCredentials(env, org, config, connector, manifest) {
   const credentialRows = rows(config.sheet, 'credentials');
   const values = {};
-  await Promise.all((manifest.credentials ?? []).map(async ({ name, required }) => {
+  await Promise.all((manifest.auth?.credentials ?? []).map(async ({ name, required }) => {
     const id = credentialRows
       .find((row) => row.connector === connector && row.field === name)?.id?.trim();
     if (!id) {

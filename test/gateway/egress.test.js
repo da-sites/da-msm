@@ -23,8 +23,11 @@ const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
 const MANIFEST = {
   integrity: 'sha384-abc',
   egressHosts: ['api.sample.example.com', '*.cdn.sample.example.com'],
-  credentials: [{ name: 'apiKey', required: true }, { name: 'extra' }],
-  auth: { profile: 'api-key-header', header: 'x-api-key', credential: 'apiKey' },
+  auth: {
+    profile: 'api-key-header',
+    header: 'x-api-key',
+    credentials: [{ name: 'apiKey', required: true }, { name: 'extra' }],
+  },
 };
 const RECORD = {
   org: 'o', site: 's', connector: 'sample', field: 'apiKey', value: 'secret-key',
@@ -403,7 +406,7 @@ describe('POST /egress', () => {
       writable('/fr');
       source('s', 'locations.json', 200, LOCATIONS);
       source('s', 'translation.json', 200, TRANSLATION);
-      manifest({ ...MANIFEST, credentials: undefined });
+      manifest({ ...MANIFEST, auth: { ...MANIFEST.auth, credentials: undefined } });
       const res = await egress(BODY);
       assert.equal(res.status, 409);
       assert.equal(res.body.error, 'secret-missing');

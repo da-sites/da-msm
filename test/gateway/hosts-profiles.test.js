@@ -53,7 +53,7 @@ describe('gateway hosts', () => {
 
 describe('gateway auth profiles', () => {
   it('applies api-key-header', () => {
-    const auth = { profile: 'api-key-header', header: 'x-api-key', credential: 'apiKey' };
+    const auth = { profile: 'api-key-header', header: 'x-api-key', credentials: [{ name: 'apiKey' }] };
     assert.deepEqual(authHeaders(auth, { apiKey: 'k' }), { 'x-api-key': 'k' });
     assert.throws(() => authHeaders(auth, {}), { status: 409, code: 'secret-missing' });
   });
