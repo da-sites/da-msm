@@ -10,16 +10,22 @@
  * governing permissions and limitations under the License.
  */
 import nock from 'nock';
+import { clearHelixCache } from '../src/gateway/backend.js';
+import { clearManifestCache } from '../src/gateway/manifests.js';
 import { clearConfigCache } from '../src/inheritance/config.js';
 import { createContext } from '../src/support/context.js';
 
 export const ADMIN_ORIGIN = 'https://admin.da.live';
 export const CONTENT_ORIGIN = 'https://content.da.live';
+export const AEM_ADMIN_ORIGIN = 'https://admin.hlx.page';
+export const AEM_API_ORIGIN = 'https://api.aem.live';
 
 const originalCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
 
 export function env(overrides = {}) {
-  return { ADMIN_ORIGIN, CONTENT_ORIGIN, ...overrides };
+  return {
+    ADMIN_ORIGIN, CONTENT_ORIGIN, AEM_ADMIN_ORIGIN, AEM_API_ORIGIN, ...overrides,
+  };
 }
 
 /**
@@ -46,12 +52,16 @@ export function installCache({ cached } = {}) {
 export function setup() {
   nock.disableNetConnect();
   clearConfigCache();
+  clearHelixCache();
+  clearManifestCache();
 }
 
 export function teardown() {
   nock.cleanAll();
   nock.enableNetConnect();
   clearConfigCache();
+  clearHelixCache();
+  clearManifestCache();
   if (originalCaches) {
     Object.defineProperty(globalThis, 'caches', originalCaches);
   } else {
@@ -102,4 +112,27 @@ export function mockLocales(org, site, rows, status = 200) {
 
 export function content(options = {}) {
   return nock(CONTENT_ORIGIN, options);
+}
+
+export function fakeKv(entries = {}) {
+  const store = new Map(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
+  const puts = [];
+  return {
+    store,
+    puts,
+    async get(key, type) {
+      const value = store.get(key);
+      if (value === undefined) {
+        return null;
+      }
+      return type === 'json' ? JSON.parse(value) : value;
+    },
+    async put(key, value, opts) {
+      puts.push({ key, opts });
+      store.set(key, value);
+    },
+    async delete(key) {
+      store.delete(key);
+    },
+  };
 }

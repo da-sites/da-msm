@@ -23,8 +23,20 @@ export function json(body, status = 200, headers = {}) {
   });
 }
 
+export function noContent() {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export function errorResponse(status, error, message, headers) {
   return json({ error, message }, status, headers);
+}
+
+export class GatewayError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
 }
 
 export function gatewayRoute(methods) {
@@ -32,12 +44,19 @@ export function gatewayRoute(methods) {
   return async (context, info) => {
     const { method } = info.request;
     if (method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return noContent();
     }
     const handler = Object.hasOwn(methods, method) && methods[method];
     if (!handler) {
       return errorResponse(405, 'method-not-allowed', `${method} is not allowed`, { Allow: allow });
     }
-    return handler(context, info);
+    try {
+      return await handler(context, info);
+    } catch (e) {
+      if (e instanceof GatewayError) {
+        return errorResponse(e.status, e.code, e.message);
+      }
+      throw e;
+    }
   };
 }
