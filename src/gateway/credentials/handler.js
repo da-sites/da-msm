@@ -11,23 +11,19 @@
  */
 import { bearerToken } from '../shared/auth.js';
 import { canWrite } from '../shared/backend.js';
+import { isName, TRANSLATION_CONFIG } from '../shared/config.js';
 import { isCredentialId } from '../shared/ids.js';
 import { getManifest } from '../shared/manifests.js';
 import {
   GatewayError, gatewayRoute, json, noContent,
 } from '../shared/response.js';
 
-const CONFIG_PATH = '/.da/loc/config/translation.json';
 const REPLACED_TTL_SECONDS = 60 * 60;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_VALUE_BYTES = 8 * 1024;
 
 function invalid(message) {
   return new GatewayError(400, 'invalid-request', message);
-}
-
-function isName(value) {
-  return typeof value === 'string' && /^[a-z0-9][a-z0-9-_]*$/i.test(value);
 }
 
 function newId() {
@@ -37,8 +33,8 @@ function newId() {
 }
 
 async function checkWrite(env, token, org, site) {
-  if (!await canWrite(env, token, org, site, CONFIG_PATH)) {
-    throw new GatewayError(403, 'forbidden-config', `no write on ${CONFIG_PATH} of ${org}/${site}`);
+  if (!await canWrite(env, token, org, site, TRANSLATION_CONFIG)) {
+    throw new GatewayError(403, 'forbidden-config', `no write on ${TRANSLATION_CONFIG} of ${org}/${site}`);
   }
 }
 

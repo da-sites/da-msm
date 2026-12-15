@@ -438,6 +438,11 @@ one hour. A stored record holds `org`, `site`, `connector`, `field`, `value` and
 `413`, and a `value` over 8 KiB with `400`. Ids must be credential ids (`cred_` plus base64url, at
 most 128 characters), and an api-key `value` may not contain line breaks.
 
+`GET /credential-health?org=&site=` reports, per connector and credential field in the site's own
+translation config, whether the id is `set`, `not-set`, or `invalid`. It never returns values or ids.
+A site that points at another site's config gets `{ "use": "<site>", "connectors": {} }`.
+Config files are read with the user's token and revalidated with their ETag when the backend sends one.
+
 ## Development
 
 ### Local Development
