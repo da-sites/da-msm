@@ -1,0 +1,402 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+import assert from 'node:assert/strict';
+import nock from 'nock';
+import sinon from 'sinon';
+import { main } from '../../src/index.js';
+import { createContext } from '../../src/support/context.js';
+import {
+  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
+} from '../utils.js';
+
+const VENDOR = 'https://api.sample.example.com';
+const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
+const MANIFEST = {
+  integrity: 'sha384-abc',
+  egressHosts: ['api.sample.example.com', '*.cdn.sample.example.com'],
+  credentials: [{ name: 'apiKey', required: true }, { name: 'extra' }],
+  auth: { profile: 'api-key-header', header: 'x-api-key', credential: 'apiKey' },
+};
+const RECORD = {
+  org: 'o', site: 's', connector: 'sample', field: 'apiKey', value: 'secret-key',
+};
+
+function sheet(tables) {
+  return Object.fromEntries(Object.entries(tables).map(([k, data]) => [k, { data }]));
+}
+
+const LOCATIONS = sheet({
+  locations: [
+    { path: '/', source: '' },
+    { path: '/fr', source: '/' },
+    { path: '/de/', source: 'base:/' },
+    { path: '', source: 'base:/x' },
+  ],
+});
+const TRANSLATION = sheet({
+  connectors: [{ id: 'sample' }],
+  credentials: [{ connector: 'sample', field: 'apiKey', id: 'cred_a' }],
+});
+
+function ping(...sites) {
+  sites.forEach((site) => nock(AEM_ADMIN_ORIGIN).get(`/ping/o/${site}`).reply(200));
+}
+
+function writable(path, actions = 'read,write') {
+  nock(ADMIN_ORIGIN).head(`/source/o/s${path}`)
+    .reply(200, '', { 'x-da-actions': `/o/s${path}=${actions}` });
+}
+
+function source(site, path, status, body) {
+  nock(ADMIN_ORIGIN).get(`/source/o/${site}/.da/loc/config/${path}`).reply(status, body);
+}
+
+function manifest(body = MANIFEST) {
+  nock('https://cdn.jsdelivr.net')
+    .get('/npm/@adobe/aem-translation-connector-sample@1.0.0/dist/connector.json')
+    .reply(200, body);
+}
+
+function allChecks({ translation = TRANSLATION, paths = ['/fr'] } = {}) {
+  ping('s');
+  paths.forEach((p) => writable(p));
+  source('s', 'locations.json', 200, LOCATIONS);
+  source('s', 'translation.json', 200, translation);
+  manifest();
+}
+
+const BODY = {
+  connector: { id: 'sample', version: '0.9.0' },
+  scope: { org: 'o', site: 's', locations: ['/fr'] },
+  request: {
+    url: `${VENDOR}/v1/jobs`,
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json', authorization: 'Bearer stolen', cookie: 'a=b', 'x-trace': '1',
+    },
+    body: '{"a":1}',
+  },
+};
+
+let log;
+
+async function egress(body, { kv = fakeKv({ 'cred:cred_a': RECORD }), headers } = {}) {
+  const req = new Request('https://worker.example/egress', {
+    method: 'POST',
+    headers: headers ?? { Authorization: 'Bearer tok' },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const context = createContext(env({ CONNECTORS, CREDENTIALS: kv }), execCtx());
+  const res = await main(req, { ...context, log });
+  return { status: res.status, body: await res.json(), headers: res.headers };
+}
+
+function withRequest(request) {
+  return { ...BODY, request: { ...BODY.request, ...request } };
+}
+
+describe('POST /egress', () => {
+  beforeEach(() => {
+    setup();
+    log = { info: sinon.spy(), error: sinon.spy(), warn: sinon.spy() };
+  });
+  afterEach(() => {
+    sinon.restore();
+    teardown();
+  });
+
+  it('forwards the request with credentials and returns the vendor response', async () => {
+    allChecks();
+    nock(VENDOR, { badheaders: ['authorization', 'cookie'] })
+      .matchHeader('x-api-key', 'secret-key')
+      .matchHeader('x-trace', '1')
+      .post('/v1/jobs', { a: 1 })
+      .reply(201, { id: 'job1' }, { 'Content-Type': 'application/json', 'Set-Cookie': 'x=y', 'X-Req': 'r' });
+    const res = await egress(BODY);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.equal(res.body.status, 201);
+    assert.equal(res.body.body, '{"id":"job1"}');
+    assert.equal(res.body.bodyEncoding, undefined);
+    assert.equal(res.body.headers['x-req'], 'r');
+    assert.equal(res.body.headers['set-cookie'], undefined);
+    const line = log.info.firstCall.args[0];
+    assert.match(line, /sample@0\.9\.0 POST api\.sample\.example\.com 201/);
+    assert.doesNotMatch(line, /secret-key/);
+  });
+
+  it('sends and returns binary bodies as base64', async () => {
+    allChecks();
+    nock(VENDOR).put('/v1/file', (b) => b === '\u0001\u0002')
+      .reply(200, Buffer.from([0, 255]), { 'Content-Type': 'application/octet-stream' });
+    const res = await egress(withRequest({
+      url: `${VENDOR}/v1/file`, method: 'PUT', body: btoa('\u0001\u0002'), bodyEncoding: 'base64',
+    }));
+    assert.equal(res.body.body, btoa('\u0000\u00ff'));
+    assert.equal(res.body.bodyEncoding, 'base64');
+  });
+
+  it('returns an empty body without an encoding', async () => {
+    allChecks();
+    nock(VENDOR).get('/v1/jobs').reply(204);
+    const res = await egress(withRequest({ method: 'GET', body: undefined, headers: undefined }));
+    assert.deepEqual(res.body, { status: 204, headers: {}, body: '' });
+  });
+
+  it('uses a pointed-at config and its credential scope', async () => {
+    ping('s', 'base');
+    writable('/fr');
+    source('s', 'locations.json', 200, LOCATIONS);
+    source('s', 'translation.json', 200, sheet({ use: [{ site: 'base' }] }));
+    source('base', 'translation.json', 200, TRANSLATION);
+    manifest();
+    nock(VENDOR).matchHeader('x-api-key', 'secret-key').post('/v1/jobs').reply(200, 'ok');
+    const kv = fakeKv({ 'cred:cred_a': { ...RECORD, site: 'base' } });
+    const res = await egress(BODY, { kv });
+    assert.equal(res.body.status, 200);
+  });
+
+  it('follows redirects only to egress hosts', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(303, '', { Location: 'https://eu.cdn.sample.example.com/r' });
+    nock('https://eu.cdn.sample.example.com').matchHeader('x-api-key', 'secret-key')
+      .get('/r').reply(307, '', { Location: '/r2' });
+    nock('https://eu.cdn.sample.example.com').get('/r2').reply(200, 'done', { 'Content-Type': 'text/plain' });
+    const res = await egress(BODY);
+    assert.equal(res.body.body, 'done');
+  });
+
+  it('keeps the method and body on a 307 and turns a POST 302 into a GET', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(307, '', { Location: '/v1/again' });
+    nock(VENDOR).post('/v1/again', { a: 1 }).reply(302, '', { Location: '/v1/done' });
+    nock(VENDOR).get('/v1/done').reply(200, 'ok', { 'Content-Type': 'text/plain' });
+    assert.equal((await egress(BODY)).body.body, 'ok');
+  });
+
+  it('returns a 3xx without a Location as is', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(304);
+    assert.equal((await egress(BODY)).body.status, 304);
+  });
+
+  it('denies a redirect to another host', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(302, '', { Location: 'https://evil.example.com/' });
+    const res = await egress(BODY);
+    assert.equal(res.status, 403);
+    assert.equal(res.body.error, 'egress-denied');
+  });
+
+  it('stops after five redirects', async () => {
+    allChecks();
+    nock(VENDOR).get('/loop').times(6).reply(302, '', { Location: '/loop' });
+    const res = await egress(withRequest({ url: `${VENDOR}/loop`, method: 'GET', body: undefined }));
+    assert.equal(res.status, 502);
+    assert.equal(res.body.error, 'vendor-unreachable');
+  });
+
+  it('maps vendor errors and timeouts', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').replyWithError('down');
+    let res = await egress(BODY);
+    assert.equal(res.status, 502);
+    assert.equal(res.body.error, 'vendor-unreachable');
+
+    allChecks();
+    const realFetch = globalThis.fetch;
+    sinon.stub(globalThis, 'fetch').callsFake((url, opts) => (String(url).startsWith(VENDOR)
+      ? new Promise((_, reject) => {
+        opts.signal.addEventListener('abort', () => reject(opts.signal.reason));
+      })
+      : realFetch(url, opts)));
+    res = await egress({ ...BODY, deadlineMs: 50 });
+    assert.equal(res.status, 504);
+    assert.equal(res.body.error, 'vendor-timeout');
+  });
+
+  it('fails when the deadline passes during the checks', async () => {
+    allChecks();
+    const now = Date.now();
+    sinon.stub(Date, 'now').onFirstCall().returns(now).returns(now + 31000);
+    const res = await egress(BODY);
+    assert.equal(res.status, 504);
+    assert.equal(res.body.error, 'vendor-timeout');
+  });
+
+  it('caps the vendor response at 10 MB', async () => {
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(200, 'x', { 'Content-Length': String(11 * 1024 * 1024) });
+    let res = await egress(BODY);
+    assert.equal(res.status, 413);
+    assert.equal(res.body.error, 'payload-too-large');
+
+    allChecks();
+    nock(VENDOR).post('/v1/jobs').reply(200, 'y'.repeat(10 * 1024 * 1024 + 1), { 'Content-Type': 'text/plain' });
+    res = await egress(BODY);
+    assert.equal(res.status, 413);
+  });
+
+  it('caps the request body at 10 MB', async () => {
+    const res = await egress(withRequest({ body: 'x'.repeat(10 * 1024 * 1024 + 1) }));
+    assert.equal(res.status, 413);
+    const big = await egress('{}', { headers: { Authorization: 'Bearer tok', 'Content-Length': String(30 * 1024 * 1024) } });
+    assert.equal(big.status, 413);
+  });
+
+  describe('checks', () => {
+    it('requires a token', async () => {
+      const res = await egress(BODY, { headers: {} });
+      assert.equal(res.status, 401);
+    });
+
+    [
+      ['invalid JSON', 'nope'],
+      ['a null body', 'null'],
+      ['no request', { ...BODY, request: undefined }],
+      ['no connector', { ...BODY, connector: undefined }],
+      ['no version', { ...BODY, connector: { id: 'sample' } }],
+      ['no scope', { ...BODY, scope: undefined }],
+      ['locations not an array', { ...BODY, scope: { ...BODY.scope, locations: '/fr' } }],
+      ['too many locations', { ...BODY, scope: { ...BODY.scope, locations: Array.from({ length: 51 }, (_, i) => `/l${i}`) } }],
+      ['a relative location', { ...BODY, scope: { ...BODY.scope, locations: ['fr'] } }],
+      ['a location with ..', { ...BODY, scope: { ...BODY.scope, locations: ['/fr/../x'] } }],
+      ['a location with %', { ...BODY, scope: { ...BODY.scope, locations: ['/fr%2f'] } }],
+      ['a bad deadline', { ...BODY, deadlineMs: -1 }],
+      ['a bad url', withRequest({ url: 'nope' })],
+      ['a bad method', withRequest({ method: 'TRACE' })],
+      ['array headers', withRequest({ headers: [] })],
+      ['non-string header', withRequest({ headers: { a: 1 } })],
+      ['non-string body', withRequest({ body: 1 })],
+      ['bad encoding', withRequest({ bodyEncoding: 'hex' })],
+      ['bad base64', withRequest({ body: '***', bodyEncoding: 'base64' })],
+      ['a GET body', withRequest({ method: 'GET' })],
+    ].forEach(([name, body]) => {
+      it(`rejects ${name} with 400`, async () => {
+        const res = await egress(body);
+        assert.equal(res.status, 400);
+        assert.equal(res.body.error, 'invalid-request');
+      });
+    });
+
+    it('rejects an empty scope', async () => {
+      const res = await egress({ ...BODY, scope: { ...BODY.scope, locations: [] } });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'scope-required');
+    });
+
+    it('requires write on every location', async () => {
+      ping('s');
+      writable('/fr');
+      writable('/de', 'read');
+      const res = await egress({ ...BODY, scope: { ...BODY.scope, locations: ['/fr', '/de/', '/fr/'] } });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'forbidden-target');
+    });
+
+    it('requires every location to be a target location', async () => {
+      ping('s');
+      writable('/fr');
+      writable('/de');
+      writable('/it');
+      source('s', 'locations.json', 200, LOCATIONS);
+      const res = await egress({ ...BODY, scope: { ...BODY.scope, locations: ['/fr', '/de', '/it'] } });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'scope-invalid');
+    });
+
+    it('accepts a target location with an empty path as the root', async () => {
+      allChecks({ paths: ['/'] });
+      nock(VENDOR).post('/v1/jobs').reply(200, 'ok');
+      const res = await egress({ ...BODY, scope: { ...BODY.scope, locations: ['/'] } });
+      assert.equal(res.body.status, 200);
+    });
+
+    it('denies the scope without a readable locations config', async () => {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 404);
+      const res = await egress(BODY);
+      assert.equal(res.body.error, 'scope-invalid');
+    });
+
+    [
+      ['no translation config', 404],
+      ['a config without the connector', 200, sheet({ connectors: [{ id: 'other' }] })],
+    ].forEach(([name, status, translation]) => {
+      it(`denies the connector with ${name}`, async () => {
+        ping('s');
+        writable('/fr');
+        source('s', 'locations.json', 200, LOCATIONS);
+        source('s', 'translation.json', status, translation);
+        const res = await egress(BODY);
+        assert.equal(res.status, 403);
+        assert.equal(res.body.error, 'connector-not-allowed');
+      });
+    });
+
+    it('denies a connector that is not in the allow list', async () => {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, sheet({ connectors: [{ id: 'other' }] }));
+      const res = await egress({ ...BODY, connector: { id: 'other', version: '1' } });
+      assert.equal(res.body.error, 'connector-not-allowed');
+    });
+
+    it('denies a host outside the egress hosts', async () => {
+      allChecks();
+      const res = await egress(withRequest({ url: 'https://evil.example.com/' }));
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'egress-denied');
+    });
+
+    it('rejects a missing required credential', async () => {
+      allChecks({ translation: sheet({ connectors: [{ id: 'sample' }] }) });
+      const res = await egress(BODY);
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'secret-missing');
+    });
+
+    it('rejects a credential that is missing from the store or of another scope', async () => {
+      allChecks();
+      let res = await egress(BODY, { kv: fakeKv() });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'secret-invalid');
+      allChecks();
+      res = await egress(BODY, { kv: fakeKv({ 'cred:cred_a': { ...RECORD, site: 'other' } }) });
+      assert.equal(res.body.error, 'secret-invalid');
+    });
+
+    it('rejects a manifest without credentials for a profile that needs one', async () => {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, TRANSLATION);
+      manifest({ ...MANIFEST, credentials: undefined });
+      const res = await egress(BODY);
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'secret-missing');
+    });
+
+    it('rejects an auth profile that is not built', async () => {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, TRANSLATION);
+      manifest({ ...MANIFEST, auth: { profile: 'basic' } });
+      const res = await egress(BODY);
+      assert.equal(res.status, 501);
+      assert.equal(res.body.error, 'auth-profile-unsupported');
+    });
+  });
+});

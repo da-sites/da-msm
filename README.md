@@ -443,6 +443,13 @@ translation config, whether the id is `set`, `not-set`, or `invalid`. It never r
 A site that points at another site's config gets `{ "use": "<site>", "connectors": {} }`.
 Config files are read with the user's token and revalidated with their ETag when the backend sends one.
 
+`POST /egress` is the only path from a connector to its vendor. On every call it checks, in order:
+write on every `scope.locations` path, that each is a target location in `locations.json`, that the
+effective translation config and `CONNECTORS` both list the connector, and that the URL host is in the
+manifest's `egressHosts`. It then adds the credentials with the manifest's auth profile (only
+`api-key-header` so far) and forwards the call. Redirects are followed only to `egressHosts`. The
+deadline is at most 30 seconds, and request and response bodies are capped at 10 MB.
+
 ## Development
 
 ### Local Development
