@@ -22,7 +22,6 @@ const MAX_LOCATIONS = 50;
 const MAX_BODY = 10 * 1024 * 1024;
 const MAX_ENVELOPE = MAX_BODY + 1024 * 1024;
 const MAX_DEADLINE_MS = 30 * 1000;
-const MAX_REDIRECTS = 5;
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 const STRIPPED_REQUEST_HEADERS = [
@@ -276,35 +275,17 @@ async function respond(res) {
   };
 }
 
-async function send(target, headers, egressHosts, signal, hop) {
-  const res = await fetch(target.url, {
-    method: target.method, headers, body: target.body, redirect: 'manual', signal,
-  });
-  const location = res.headers.get('Location');
-  if (res.status < 300 || res.status > 399 || !location) {
-    return respond(res);
-  }
-  if (hop === MAX_REDIRECTS) {
-    throw new GatewayError(502, 'vendor-unreachable', 'too many redirects');
-  }
-  const url = new URL(location, target.url);
-  if (!isAllowedUrl(url, egressHosts)) {
-    throw denied('egress-denied', `redirect to ${url.host} is not allowed`);
-  }
-  const toGet = res.status === 303
-    || ((res.status === 301 || res.status === 302) && target.method === 'POST');
-  const next = toGet ? { url, method: 'GET' } : { ...target, url };
-  return send(next, headers, egressHosts, signal, hop + 1);
-}
-
-async function forward(req, headers, egressHosts, deadline) {
+async function forward(req, headers, deadline) {
   const remaining = deadline - Date.now();
   if (remaining <= 0) {
     throw timeout();
   }
   const signal = AbortSignal.timeout(remaining);
   try {
-    return await send(req, headers, egressHosts, signal, 0);
+    const res = await fetch(req.url, {
+      method: req.method, headers, body: req.body, redirect: 'manual', signal,
+    });
+    return await respond(res);
   } catch (e) {
     if (e instanceof GatewayError) {
       throw e;
@@ -340,7 +321,7 @@ async function run(env, token, req, deadline) {
   }
   const values = await resolveCredentials(env, org, config, connector.id, manifest);
   const headers = outgoingHeaders(req.headers, authHeaders(manifest.auth, values));
-  return forward(req, headers, manifest.egressHosts, deadline);
+  return forward(req, headers, deadline);
 }
 
 async function egress({ env, log }, { request }) {

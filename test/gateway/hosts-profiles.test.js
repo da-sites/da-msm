@@ -35,6 +35,19 @@ describe('gateway hosts', () => {
     assert.equal(isAllowedUrl(new URL('https://0x7f.1/'), ['127.0.0.1']), false);
     assert.equal(isAllowedUrl(new URL('https://[::1]/'), ['[::1]']), false);
     assert.equal(isAllowedUrl(new URL('https://api.example.com/'), undefined), false);
+    assert.equal(allowed('https://api.example.com./'), false);
+  });
+
+  it('denies single-label and reserved names even when listed', () => {
+    const listed = (url) => isAllowedUrl(new URL(url), [new URL(url).hostname]);
+    for (const url of [
+      'https://localhost/', 'https://vendor/', 'https://a.localhost/', 'https://printer.local/',
+      'https://db.internal/', 'https://x.corp/', 'https://x.home.arpa/', 'https://1.0.0.10.in-addr.arpa/',
+      'https://x.onion/', 'https://x.test/', 'https://x.invalid/', 'https://x.example/', 'https://x.lan/',
+    ]) {
+      assert.equal(listed(url), false, url);
+    }
+    assert.equal(listed('https://api.sample.example.com/'), true);
   });
 });
 

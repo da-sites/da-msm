@@ -165,44 +165,13 @@ describe('POST /egress', () => {
     assert.equal(res.body.status, 200);
   });
 
-  it('follows redirects only to egress hosts', async () => {
+  it('returns a redirect to the connector without following it', async () => {
     allChecks();
-    nock(VENDOR).post('/v1/jobs').reply(303, '', { Location: 'https://eu.cdn.sample.example.com/r' });
-    nock('https://eu.cdn.sample.example.com').matchHeader('x-api-key', 'secret-key')
-      .get('/r').reply(307, '', { Location: '/r2' });
-    nock('https://eu.cdn.sample.example.com').get('/r2').reply(200, 'done', { 'Content-Type': 'text/plain' });
+    nock(VENDOR).post('/v1/jobs').reply(302, '', { Location: `${VENDOR}/v1/other` });
     const res = await egress(BODY);
-    assert.equal(res.body.body, 'done');
-  });
-
-  it('keeps the method and body on a 307 and turns a POST 302 into a GET', async () => {
-    allChecks();
-    nock(VENDOR).post('/v1/jobs').reply(307, '', { Location: '/v1/again' });
-    nock(VENDOR).post('/v1/again', { a: 1 }).reply(302, '', { Location: '/v1/done' });
-    nock(VENDOR).get('/v1/done').reply(200, 'ok', { 'Content-Type': 'text/plain' });
-    assert.equal((await egress(BODY)).body.body, 'ok');
-  });
-
-  it('returns a 3xx without a Location as is', async () => {
-    allChecks();
-    nock(VENDOR).post('/v1/jobs').reply(304);
-    assert.equal((await egress(BODY)).body.status, 304);
-  });
-
-  it('denies a redirect to another host', async () => {
-    allChecks();
-    nock(VENDOR).post('/v1/jobs').reply(302, '', { Location: 'https://evil.example.com/' });
-    const res = await egress(BODY);
-    assert.equal(res.status, 403);
-    assert.equal(res.body.error, 'egress-denied');
-  });
-
-  it('stops after five redirects', async () => {
-    allChecks();
-    nock(VENDOR).get('/loop').times(6).reply(302, '', { Location: '/loop' });
-    const res = await egress(withRequest({ url: `${VENDOR}/loop`, method: 'GET', body: undefined }));
-    assert.equal(res.status, 502);
-    assert.equal(res.body.error, 'vendor-unreachable');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 302);
+    assert.equal(res.body.headers.location, `${VENDOR}/v1/other`);
   });
 
   it('maps vendor errors and timeouts', async () => {
