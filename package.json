@@ -29,7 +29,7 @@
     "nock": "15.0.7",
     "semantic-release": "25.0.9",
     "sinon": "22.1.0",
-    "wrangler": "^4.131.2"
+    "wrangler": "^4.173.1"
   },
   "type": "module",
   "description": "Multi-Site Management content source and translation gateway for Edge Delivery Services",
