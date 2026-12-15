@@ -90,6 +90,16 @@ export function mockMsmConfig(org, rows, status = 200) {
     : scope.reply(status);
 }
 
+/**
+ * Mocks a site's DA config with `msm-locales` rows on the admin API.
+ */
+export function mockLocales(org, site, rows, status = 200) {
+  const scope = nock(ADMIN_ORIGIN).get(`/config/${org}/${site}/`);
+  return status === 200
+    ? scope.reply(200, { 'msm-locales': { data: rows } })
+    : scope.reply(status);
+}
+
 export function content(options = {}) {
   return nock(CONTENT_ORIGIN, options);
 }

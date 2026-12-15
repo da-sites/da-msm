@@ -28,7 +28,8 @@ This Cloudflare Worker replicates the MSM inheritance behavior for Edge Delivery
 4. **Inheriting from the ancestor chain on 404**, walking up through each base in order until one resolves
 5. **Merging redirects across the whole ancestor chain** (closer sites win on duplicate keys)
 6. **Preserving request context** (headers, query parameters, and authentication) on the direct satellite request. The worker holds no credentials of its own — see [Authentication](#authentication).
-7. **Caching resolved responses at the edge** for repeat requests (see [Response Caching](#response-caching))
+7. **Localizing configured locales**: filling in `{{key}}` placeholders and moving upstream locale links to the requested locale (see [Locales](#locales-placeholders-and-links))
+8. **Caching resolved responses at the edge** for repeat requests (see [Response Caching](#response-caching))
 
 ### Request Flow
 
@@ -232,6 +233,89 @@ When a request targets a redirect resource (`/redirects` or `/redirects.json`), 
 
 If a site in the chain has no redirects, it's simply skipped in the merge; if none of them do, an empty result is returned.
 
+### Locales: placeholders and links
+
+Content rolled out from one locale to another (for example global → `/en-nl` → `/nl-nl`) can keep `{{key}}` placeholders and links to the upstream locale in DA. For configured locales, the worker fills in the placeholders and moves those links to the requested locale when admin fetches a page for preview. DA content is never changed. Publishing copies the previewed page to live, so live gets the same result.
+
+#### Setup
+
+Most sites use the worker as an **overlay**, so their content source stays on DA. Admin tries the overlay first and falls back to the content source when the overlay returns `401`, `403` or `404`. Site admins can set it themselves, also on sites that use the source bus:
+
+```json
+PUT https://admin.hlx.page/config/{org}/sites/{site}.json
+
+"content": {
+  "source": { ... unchanged ... },
+  "overlay": {
+    "type": "markup",
+    "url": "https://da-msm.your-domain.workers.dev/localize/{org}/{site}/"
+  }
+}
+```
+
+The `/localize/{org}/{site}/{path}` route answers `GET` only (`405` otherwise):
+
+- An HTML or JSON page in a configured locale: `200` with the page, localized or as DA has it, so admin doesn't fetch it again.
+- A path outside every locale, another kind of file (images, PDFs), or a page DA answers with `401`, `403` or `404`: `404`, so admin uses the site's own content source.
+- Author and config errors: `422`. Anything that can't be read, including a site config the caller can't read: `424`, even for paths that would otherwise be `404`, because the site config is needed to tell them apart. It never returns `5xx`.
+
+Like the content source, the overlay needs the `x-content-source-authorization` header on preview calls (see [Authentication](#authentication)).
+
+Sites that already use the worker as their content source (MSM sites) get the same localization from the inheritance route, for pages they own and pages they inherit. The locale and placeholder values always come from the requested site.
+
+#### Configuration
+
+Add an `msm-locales` sheet to the site's DA config at `da.live/config#/{org}/{site}/`:
+
+| locale | placeholders | links-from |
+|---|---|---|
+| /en-nl | | /global |
+| /nl-nl | | /global, /en-nl |
+
+- **locale**: the locale folder. The longest matching folder wins (`/eu/nl-nl` over `/eu`), and only whole folders match (`/nl-nl` doesn't match `/nl-nlx`). The locale comes from the requested page, never from the ancestor site it was inherited from.
+- **placeholders**: optional path of the placeholder sheet, default `{locale}/placeholders.json`. It must be a plain `.json` path in the site.
+- **links-from**: comma-separated upstream locale folders whose links move to this locale. Leave it empty to turn off link localization for the locale. The site root (`/`) can't be a `links-from` folder, because that would move every root-relative link, including shared ones such as `/media/` or `/fragments/`.
+
+The site config is read with the caller's credentials for every GET, including images and other files, and isn't cached, so a change applies on the next preview; that's one extra DA admin call per request. The one exception is redirects (`/redirects.json`) on the inheritance route: they are never localized, so they don't read it. The overlay reads it for `/redirects.json` too. When the config can be read, it returns `404` there (outside every locale), so admin falls back to the content source; with a root locale (`/`), `/redirects.json` is inside it and is served from DA, with only `{{key}}` placeholders replaced (JSON links aren't moved). A site without a config has no locales, and paths without a row are served as before. A config that can't be read fails every such request, because the worker can't tell which paths are locale paths without it: `401` stays `401` on the inheritance route (`424` on the overlay, where admin would otherwise fall back), anything else that can't be read is `424`, and a config that isn't a valid sheet is `422`. Admin only falls back to the content source on `401`, `403` and `404`, so while the config can't be read, previews through the overlay fail, including `/redirects.json` and redirected paths. Publish copies the preview and doesn't call the overlay.
+
+#### Placeholders
+
+The rules are the ones da-nx used when it filled in placeholders during rollout, so existing content keeps working.
+
+- The placeholder sheet has `key`/`value` columns (`Key`/`Text` also work). For a multi-sheet workbook, only the first sheet is read. Values come from the requested site only.
+- Sheets are read only for pages that contain placeholders. If the `placeholders` column is blank and the site has no default sheet, placeholders are left as they are. If the column names a sheet that doesn't exist, preview fails with `422`. A sheet that can't be read fails preview with `424` on both routes.
+- `{{country}}` and `{{ country }}` are the same. Keys start with a letter and may contain letters, digits, `_`, `.` and `-`.
+- Values may only contain letters and digits in any script, spaces, and `. , ' -`, up to 100 characters. Duplicate keys, empty values, other characters and incomplete (paginated) sheets are errors.
+- Placeholders are replaced in text (including metadata blocks), in `alt` and `title` on `<img>`, in `title` on `<a>`, in `href` on `<a>` and in `src` on `<img>`. Placeholders anywhere else are left unchanged, including other attributes, `<script>`, `<style>`, `<template>` and similar elements, and the `da-metadata` block.
+- In a link, and in text that looks like a link (starts with `/` or `http(s)://`), a placeholder must come after the start of the link and its host, for example `/shipping/{{countryCode}}/`, and its value may only contain `A-Z`, `a-z`, `0-9` and `-`. URL-encoded braces (`%7B%7BcountryCode%7D%7D`) in `href` and `src` count too.
+- JSON sheets get placeholders replaced in their string cells; keys, other types and `:` properties are kept.
+- A page that uses a key without a value, breaks a rule above, or has a placeholder split by formatting (`{{<strong>country</strong>}}`) fails preview with `422`, naming the problem and where it is.
+
+#### Links
+
+After placeholders are filled in, each `<a href>` that points into a `links-from` folder moves to the locale, keeping the rest of the path, the query and the fragment. With the sheet above, `/en-nl/shipping?x=1` becomes `/nl-nl/shipping?x=1` on `/nl-nl` pages.
+
+- Only root-relative links and links to the site's own `*--{site}--{org}.aem.page`, `.aem.live`, `.hlx.page` and `.hlx.live` hosts move. Other hosts, relative links, `mailto:` and `#` links don't.
+- Links already in the locale stay. A link owned by a longer configured locale folder that is not in `links-from` stays too.
+- Link text that repeats the old link is updated. Other link text is not.
+- Links inside `<script>`, `<template>` and similar elements, and in the `da-metadata` block, are not changed.
+
+Pages are parsed with [linkedom](https://github.com/WebReflection/linkedom) and re-serialized only when something changed, so pages without placeholders or links to move are returned exactly as DA sent them.
+
+#### Preview, publish and caching
+
+Localized pages are never stored in the response cache, and conditional request headers aren't forwarded for them, so every preview uses the current page and placeholder values. Changing a placeholder value needs a new preview, and a publish to reach live.
+
+#### Migrating from rollout placeholders
+
+da-nx used to fill in placeholders during rollout, from `/.da/rollout-placeholders.json`. For each site that used it:
+
+1. Move each locale tab's `key`/`value` rows to that locale's placeholder sheet, for example the `nl-nl` tab to `/nl-nl/placeholders.json`.
+2. Add a row per locale to the site's `msm-locales` sheet.
+3. Set the overlay (or, for MSM sites, keep the worker as the content source).
+
+Pages filled in by earlier rollouts keep their filled-in values until they are rolled out again.
+
 ## Usage
 
 ### URL Structure
@@ -273,7 +357,7 @@ In addition to the in-memory MSM config cache, the worker uses Cloudflare's colo
 
 > The Cache API only works on custom domains. On a `*.workers.dev` URL, `cache.match` never hits and `cache.put` is a no-op, so response caching is inactive and every request walks the chain. The in-memory MSM config cache still applies. Serve the worker from a custom domain or route to enable response caching.
 
-- On a `GET` request, the worker first checks the cache and returns a hit immediately, skipping the satellite fetch, ancestor probing, and any merging entirely.
+- On a `GET` request, the worker first checks the cache and returns a hit immediately, skipping the satellite fetch, ancestor probing, and any merging entirely. Pages in a configured locale are never read from or stored in the cache, so the site's `msm-locales` config is read before the cache check (see [Locales](#locales-placeholders-and-links)).
 - A response is only cached if it's a `GET`, the upstream response was successful (`response.ok`), and the response has no `Set-Cookie` header and no `Cache-Control: no-store` or `Cache-Control: private` directive.
 - Cached (and merged-redirect) responses are stored with `Cache-Control: public, max-age=300` (5 minutes) if the upstream didn't already set its own `Cache-Control`.
 
@@ -316,7 +400,9 @@ Each environment deploys as a separate worker with its own `workers.dev` endpoin
 src/
   index.js            worker entry: route table, catch-all wrapper
   router/Router.js    minimal router: literal, :variable and trailing * segments
-  content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing
+  content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing,
+                      locale placeholders and links
+  localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses

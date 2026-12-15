@@ -32,6 +32,11 @@ export function isHtml(response) {
   return contentType.split(';')[0].trim().toLowerCase() === 'text/html';
 }
 
+export function isJson(response) {
+  const contentType = response.headers.get('Content-Type') || '';
+  return contentType.split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
 export async function fetchJson(url, opts) {
   const resp = await fetch(url, opts);
   if (!resp.ok) {

@@ -50,5 +50,8 @@
     "spec": [
       "test/**/*.test.js"
     ]
+  },
+  "dependencies": {
+    "linkedom": "0.18.15"
   }
 }
