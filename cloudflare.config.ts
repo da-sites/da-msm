@@ -36,6 +36,9 @@ export default defineConfig((ctx) => ({
     env: {
       CONTENT_ORIGIN: bindings.text('https://content.da.live'),
       ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
+      AEM_ADMIN_ORIGIN: bindings.text('https://admin.hlx.page'),
+      AEM_API_ORIGIN: bindings.text('https://api.aem.live'),
+      CREDENTIALS: bindings.kv(),
       MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
       RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
       MAX_INHERITANCE_DEPTH: bindings.text('6'),

@@ -378,6 +378,8 @@ Optional tuning vars (positive integers; invalid or missing values fall back to 
 
 `CONNECTORS` (JSON) is the hand-maintained allow list of translation connectors that the gateway serves, as `{ [id]: { version, integrity } }`. Production starts empty. Previews list the `sample` connector from [adobe/aem-translation-connectors](https://github.com/adobe/aem-translation-connectors). Copy `version` and `integrity` from the connector's published `dist/connector.json`.
 
+The gateway also uses `AEM_ADMIN_ORIGIN` (Helix 5/6 detection), `AEM_API_ORIGIN` (Helix 6 permissions), and the `CREDENTIALS` KV namespace (credential store). The KV binding has no id, so the first deploy creates the namespace.
+
 ## Code Layout
 
 ```
@@ -410,6 +412,12 @@ rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use o
 `GET /gateway/connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
 It is public and cached for 5 minutes. Browsers load each connector's manifest and entry from
 jsDelivr at that exact version.
+
+`POST /credentials` stores a vendor credential and returns an opaque id. `DELETE /credentials/{id}?org=&site=`
+deletes one. Both need the user's IMS token and write on the site's `/.da/loc/config/translation.json`.
+The gateway does not verify the token itself: the write check calls DA (Helix 5) or AEM (Helix 6) with
+it, and a backend `401` becomes `401 unauthenticated`. A record replaced with `replaces` expires after
+one hour.
 
 ## Development
 
