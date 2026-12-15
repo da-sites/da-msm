@@ -102,6 +102,7 @@ export async function loadPlaceholders(context, info, sheetPath, headers, requir
     method: 'GET', headers, redirect: 'manual',
   }).catch(() => null);
   if (resp?.status === 404) {
+    resp.body?.cancel();
     if (required) {
       throw placeholderError(`placeholders sheet ${sheetPath} not found`);
     }
@@ -110,9 +111,18 @@ export async function loadPlaceholders(context, info, sheetPath, headers, requir
   if (!resp?.ok) {
     resp?.body?.cancel();
     const reason = resp?.status ?? 'network error';
-    throw Object.assign(new Error(`placeholders ${sheetPath} could not be loaded (${reason})`), { statusCode: 502 });
+    throw Object.assign(new Error(`placeholders ${sheetPath} could not be loaded (${reason})`), { statusCode: 424 });
   }
-  const json = await resp.json().catch(() => null);
+  const text = await resp.text().catch(() => null);
+  if (text === null) {
+    throw Object.assign(new Error(`placeholders ${sheetPath} could not be loaded (body)`), { statusCode: 424 });
+  }
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // An invalid sheet is reported below.
+  }
   const sheet = json?.[':type'] === 'multi-sheet' ? json[json[':names']?.[0]] : json;
   const { values, error } = validateSheet(sheetPath, sheet);
   if (error) {

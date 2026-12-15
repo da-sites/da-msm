@@ -10,7 +10,6 @@
  * governing permissions and limitations under the License.
  */
 import nock from 'nock';
-import { clearLocalesCache } from '../src/content/locale.js';
 import { clearConfigCache } from '../src/inheritance/config.js';
 import { createContext } from '../src/support/context.js';
 
@@ -47,14 +46,12 @@ export function installCache({ cached } = {}) {
 export function setup() {
   nock.disableNetConnect();
   clearConfigCache();
-  clearLocalesCache();
 }
 
 export function teardown() {
   nock.cleanAll();
   nock.enableNetConnect();
   clearConfigCache();
-  clearLocalesCache();
   if (originalCaches) {
     Object.defineProperty(globalThis, 'caches', originalCaches);
   } else {

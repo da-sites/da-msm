@@ -11,6 +11,7 @@
  */
 /* eslint-disable no-script-url */
 import assert from 'node:assert/strict';
+import sinon from 'sinon';
 import { dom, parseDaHtml } from '../../src/content/dom.js';
 import {
   hasTokens, loadPlaceholders, mayHaveTokens, replaceInDocument, replaceInJson,
@@ -287,9 +288,23 @@ describe('loadPlaceholders', () => {
     ['an error status', (scope) => scope.reply(500)],
     ['a network error', (scope) => scope.replyWithError('down')],
   ]) {
-    it(`fails with 502 on ${name}`, async () => {
+    it(`fails with 424 on ${name}`, async () => {
       replyWith(content().get(`/acme/sat${PATH}`));
-      await assert.rejects(load(), (e) => e.statusCode === 502 && e.message.includes(PATH));
+      await assert.rejects(load(), (e) => e.statusCode === 424 && e.message.includes(PATH));
     });
   }
+
+  it('fails with 424 when the sheet body cannot be read', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new Error('reset'));
+      },
+    });
+    const stub = sinon.stub(globalThis, 'fetch').resolves(new Response(body));
+    try {
+      await assert.rejects(load(), (e) => e.statusCode === 424 && e.message.includes('(body)'));
+    } finally {
+      stub.restore();
+    }
+  });
 });

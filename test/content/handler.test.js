@@ -499,17 +499,24 @@ describe('content handler', () => {
       );
     });
 
-    it('fails with 502 when the site config cannot be read', async () => {
-      const org = nextOrg();
-      installCache();
-      nock(ADMIN_ORIGIN).get(`/config/${org}/sat/`).reply(503);
-      const { context } = createTestContext();
-      await assert.rejects(
-        handler(context, {
-          request: request(`/${org}/sat/page`), org, site: 'sat', path: '/page', queryString: '',
-        }),
-        (e) => e.statusCode === 502,
-      );
-    });
+    for (const [name, reply, statusCode] of [
+      ['a 503', (scope) => scope.reply(503), 424],
+      ['a 403', (scope) => scope.reply(403), 424],
+      ['a 401, which stays 401', (scope) => scope.reply(401), 401],
+      ['a malformed config', (scope) => scope.reply(200, 'nope'), 422],
+    ]) {
+      it(`fails every path when the site config returns ${name}`, async () => {
+        const org = nextOrg();
+        installCache();
+        reply(nock(ADMIN_ORIGIN).get(`/config/${org}/sat/`));
+        const { context } = createTestContext();
+        await assert.rejects(
+          handler(context, {
+            request: request(`/${org}/sat/page`), org, site: 'sat', path: '/page', queryString: '',
+          }),
+          (e) => e.statusCode === statusCode,
+        );
+      });
+    }
   });
 });

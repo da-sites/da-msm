@@ -73,15 +73,20 @@ describe('getLocales', () => {
   beforeEach(setup);
   afterEach(teardown);
 
-  const load = (org, vars, headers = new Headers()) => {
-    const { context } = createTestContext(vars);
+  const load = (org, headers = new Headers()) => {
+    const { context } = createTestContext();
     return getLocales(context, org, 'site', headers);
   };
+  const failsWith = (org, statusCode, message) => assert.rejects(
+    load(org),
+    (e) => e.statusCode === statusCode && e.message.includes(message),
+  );
 
-  it('reads the msm-locales rows of the site config and caches them', async () => {
+  it('reads the msm-locales rows of the site config on every call', async () => {
     mockLocales('o1', 'site', [{ locale: '/nl-nl' }]);
+    mockLocales('o1', 'site', [{ locale: '/fr' }]);
     assert.deepEqual(await load('o1'), [{ locale: '/nl-nl' }]);
-    assert.deepEqual(await load('o1'), [{ locale: '/nl-nl' }]);
+    assert.deepEqual(await load('o1'), [{ locale: '/fr' }]);
     assert.ok(nock.isDone());
   });
 
@@ -91,80 +96,82 @@ describe('getLocales', () => {
       badheaders: ['if-none-match', 'if-modified-since'],
     }).get('/config/o2/site/').reply(200, {});
     const headers = new Headers({ authorization: 'Bearer t', 'If-None-Match': '"1"', 'If-Modified-Since': 'x' });
-    assert.deepEqual(await load('o2', undefined, headers), []);
+    assert.deepEqual(await load('o2', headers), []);
     assert.equal(headers.get('If-None-Match'), '"1"');
     assert.ok(nock.isDone());
   });
 
-  it('caches a missing (404) config but not a 401', async () => {
+  it('returns no locales for a site without a config or without the sheet', async () => {
     mockLocales('o3', 'site', [], 404);
-    mockLocales('o4', 'site', [], 401);
-    mockLocales('o4', 'site', [], 401);
-    assert.deepEqual(await load('o3'), []);
+    nock(ADMIN_ORIGIN).get('/config/o4/site/').reply(200, { data: { data: [] } });
+    nock(ADMIN_ORIGIN).get('/config/o5/site/').reply(200, 'null');
     assert.deepEqual(await load('o3'), []);
     assert.deepEqual(await load('o4'), []);
-    assert.deepEqual(await load('o4'), []);
-    assert.ok(nock.isDone());
-  });
-
-  it('tolerates a config without the sheet or that is not JSON', async () => {
-    nock(ADMIN_ORIGIN).get('/config/o5/site/').reply(200, 'nope');
     assert.deepEqual(await load('o5'), []);
   });
 
   it('reads a config saved as a single msm-locales sheet', async () => {
-    nock(ADMIN_ORIGIN).get('/config/o8/site/').reply(200, {
+    nock(ADMIN_ORIGIN).get('/config/o6/site/').reply(200, {
       ':sheetname': 'msm-locales', ':type': 'sheet', data: [{ locale: '/nl-nl' }],
     });
-    assert.deepEqual(await load('o8'), [{ locale: '/nl-nl' }]);
+    assert.deepEqual(await load('o6'), [{ locale: '/nl-nl' }]);
   });
 
   it('ignores a single sheet with another name', async () => {
-    nock(ADMIN_ORIGIN).get('/config/o9/site/').reply(200, {
+    nock(ADMIN_ORIGIN).get('/config/o7/site/').reply(200, {
       ':sheetname': 'data', ':type': 'sheet', data: [{ locale: '/nl-nl' }],
     });
-    assert.deepEqual(await load('o9'), []);
+    assert.deepEqual(await load('o7'), []);
   });
 
-  it('refetches after MSM_CONFIG_TTL_SECONDS', async () => {
-    const clock = sinon.useFakeTimers({ now: 1000, toFake: ['Date'] });
-    try {
-      const vars = { MSM_CONFIG_TTL_SECONDS: '10' };
-      mockLocales('o6', 'site', []);
-      mockLocales('o6', 'site', [{ locale: '/x' }]);
-      await load('o6', vars);
-      clock.tick(11000);
-      assert.deepEqual(await load('o6', vars), [{ locale: '/x' }]);
-    } finally {
-      clock.restore();
-    }
+  it('keeps a 401, so a missing authorization shows as such', async () => {
+    mockLocales('o8', 'site', [], 401);
+    await failsWith('o8', 401, '(401)');
   });
 
-  it('drops expired entries when it adds one', async () => {
-    const clock = sinon.useFakeTimers({ now: 1000, toFake: ['Date'] });
-    try {
-      const vars = { MSM_CONFIG_TTL_SECONDS: '10' };
-      mockLocales('o10', 'site', [{ locale: '/a' }]);
-      mockLocales('o11', 'site', []);
-      mockLocales('o10', 'site', [{ locale: '/b' }]);
-      await load('o10', vars);
-      clock.tick(11000);
-      await load('o11', vars);
-      assert.deepEqual(await load('o10', vars), [{ locale: '/b' }]);
-      assert.ok(nock.isDone());
-    } finally {
-      clock.restore();
-    }
-  });
-
-  for (const [name, reply] of [
-    ['a 500', (scope) => scope.reply(500)],
-    ['a 429', (scope) => scope.reply(429)],
-    ['a network error', (scope) => scope.replyWithError('down')],
+  for (const [name, reply, message] of [
+    ['a 403', (scope) => scope.reply(403), '(403)'],
+    ['a 500', (scope) => scope.reply(500), '(500)'],
+    ['a 429', (scope) => scope.reply(429), '(429)'],
+    ['a network error', (scope) => scope.replyWithError('down'), '(network error)'],
   ]) {
-    it(`fails with 502 on ${name}`, async () => {
-      reply(nock(ADMIN_ORIGIN).get('/config/o7/site/'));
-      await assert.rejects(load('o7'), (e) => e.statusCode === 502);
+    it(`fails with 424 on ${name}`, async () => {
+      reply(nock(ADMIN_ORIGIN).get('/config/o9/site/'));
+      await failsWith('o9', 424, message);
+    });
+  }
+
+  it('fails with 424 when the body cannot be read', async () => {
+    const { context } = createTestContext();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new Error('reset'));
+      },
+    });
+    const stub = sinon.stub(globalThis, 'fetch').resolves(new Response(body));
+    try {
+      await assert.rejects(
+        getLocales(context, 'o10', 'site', new Headers()),
+        (e) => e.statusCode === 424 && e.message.includes('(body)'),
+      );
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('fails with 422 on a config that is not JSON', async () => {
+    nock(ADMIN_ORIGIN).get('/config/o11/site/').reply(200, 'nope');
+    await failsWith('o11', 422, 'not valid JSON');
+  });
+
+  for (const [name, body] of [
+    ['a multi-sheet', { 'msm-locales': { rows: [] } }],
+    ['a single sheet', { ':sheetname': 'msm-locales', data: {} }],
+    ['a null sheet', { 'msm-locales': null }],
+  ]) {
+    it(`fails with 422 on an msm-locales ${name} without rows`, async () => {
+      nock(ADMIN_ORIGIN).get('/config/o12/site/').reply(200, body);
+      await failsWith('o12', 422, 'msm-locales is not a valid sheet');
     });
   }
 });

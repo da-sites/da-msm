@@ -10,11 +10,6 @@
  * governing permissions and limitations under the License.
  */
 const SHEET_PATH = /^(\/(?!\.)[\w.-]+)*\/(?!\.)[\w.-]+\.json$/;
-const localesCache = new Map();
-
-export function clearLocalesCache() {
-  localesCache.clear();
-}
 
 function normalizeFolder(value) {
   const trimmed = String(value).trim().replace(/\/+$/, '');
@@ -24,59 +19,58 @@ function normalizeFolder(value) {
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
 }
 
-// Drops expired entries whenever one is added, so names that are requested once don't stay
-// in memory for the life of the worker.
-function remember(key, rows, ttlMs) {
-  const now = Date.now();
-  for (const [cachedKey, { ts }] of localesCache) {
-    if (now - ts >= ttlMs) {
-      localesCache.delete(cachedKey);
-    }
-  }
-  localesCache.set(key, { rows, ts: now });
-}
-
 export function isInFolder(path, folder) {
   return folder === '/' || path === folder || path.startsWith(`${folder}/`);
 }
 
+function configError(message, statusCode) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
 /**
- * Loads the `msm-locales` rows from the site's DA config. A missing config (404) means no
- * locales and is cached like a real one; a config the caller can't read (401/403) also means
- * no locales but isn't cached, because it depends on who is asking.
+ * Loads the `msm-locales` rows from the site's DA config, with the caller's credentials and
+ * without caching, so the result never depends on who asked before. A site without a config
+ * (404) has no locales. A config the caller can't read fails: a 401 stays 401, so a missing
+ * `x-content-source-authorization` shows as such; anything else that can't be read is 424,
+ * and a config that isn't a valid sheet is 422.
  *
  * @returns {Promise<object[]>} raw rows
  */
 export async function getLocales(context, org, site, headers) {
-  const { env, settings } = context;
-  const key = `${org}/${site}`;
-  const cached = localesCache.get(key);
-  if (cached && Date.now() - cached.ts < settings.configTtlMs) {
-    return cached.rows;
-  }
-
+  const { env } = context;
   const configHeaders = new Headers(headers);
   configHeaders.delete('If-None-Match');
   configHeaders.delete('If-Modified-Since');
   const resp = await fetch(`${env.ADMIN_ORIGIN}/config/${org}/${site}/`, { headers: configHeaders })
     .catch(() => null);
-  if (!resp || resp.status === 429 || resp.status >= 500) {
-    throw Object.assign(new Error(`site config could not be loaded (${resp?.status ?? 'network error'})`), { statusCode: 502 });
-  }
-  if (!resp.ok) {
+  if (resp?.status === 404) {
     resp.body?.cancel();
-    if (resp.status === 404) {
-      remember(key, [], settings.configTtlMs);
-    }
     return [];
   }
-  const config = await resp.json().catch(() => null);
+  if (!resp?.ok) {
+    resp?.body?.cancel();
+    const status = resp?.status ?? 'network error';
+    throw configError(`site config can't be read (${status})`, status === 401 ? 401 : 424);
+  }
+  const text = await resp.text().catch(() => null);
+  if (text === null) {
+    throw configError('site config can\'t be read (body)', 424);
+  }
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    throw configError('site config is not valid JSON', 422);
+  }
   // A config with only this sheet is saved as a single sheet, not a multi-sheet workbook.
-  const rows = config?.['msm-locales']?.data
-    ?? (config?.[':sheetname'] === 'msm-locales' ? config.data : undefined);
-  const result = Array.isArray(rows) ? rows : [];
-  remember(key, result, settings.configTtlMs);
-  return result;
+  const sheet = config?.[':sheetname'] === 'msm-locales' ? config : config?.['msm-locales'];
+  if (sheet === undefined) {
+    return [];
+  }
+  if (!Array.isArray(sheet?.data)) {
+    throw configError('site config: msm-locales is not a valid sheet', 422);
+  }
+  return sheet.data;
 }
 
 /**

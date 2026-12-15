@@ -66,10 +66,28 @@ describe('localize overlay route', () => {
     assert.equal(res.status, 404);
   });
 
-  it('returns 404 when the page changes nothing', async () => {
+  it('serves an unchanged page as DA has it', async () => {
     const org = nextOrg();
-    content().get(`/${org}/sat/nl-nl/page`).reply(200, '<p>plain</p>', html);
-    assert.equal((await run({ org })).status, 404);
+    content().get(`/${org}/sat/nl-nl/page`).reply(200, '<p  class="a">plain</p>', { ...html, ETag: '"1"' });
+    const res = await run({ org });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), '<p  class="a">plain</p>');
+    assert.equal(res.headers.get('ETag'), '"1"');
+    assert.equal(res.headers.get('x-html2md-img-src'), 'content.da.live');
+  });
+
+  it('serves an unchanged JSON sheet as DA has it', async () => {
+    const org = nextOrg();
+    content().get(`/${org}/sat/nl-nl/data.json`).reply(200, { data: [{ a: 'b' }] });
+    const res = await run({ org, path: '/nl-nl/data.json' });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { data: [{ a: 'b' }] });
+  });
+
+  it('returns 404 for other files, so they come from the content source', async () => {
+    const org = nextOrg();
+    content().get(`/${org}/sat/nl-nl/image.png`).reply(200, 'png', { 'Content-Type': 'image/png' });
+    assert.equal((await run({ org, path: '/nl-nl/image.png' })).status, 404);
   });
 
   for (const status of [401, 403, 404]) {
@@ -91,10 +109,11 @@ describe('localize overlay route', () => {
     });
   }
 
-  it('returns 404 for other methods', async () => {
+  it('returns 405 for other methods', async () => {
     const org = nextOrg();
     const res = await run({ org, locales: null, req: request(`/localize/${org}/sat/nl-nl/page`, { method: 'HEAD' }) });
-    assert.equal(res.status, 404);
+    assert.equal(res.status, 405);
+    assert.equal(res.headers.get('Allow'), 'GET');
   });
 
   it('passes author errors through as 422', async () => {
@@ -106,22 +125,35 @@ describe('localize overlay route', () => {
     await assert.rejects(run({ org }), (e) => e.statusCode === 422);
   });
 
-  it('turns a failure to read the placeholders into 424', async () => {
+  it('fails with 424 when the placeholders cannot be read', async () => {
     const org = nextOrg();
     content()
       .get(`/${org}/sat/nl-nl/page`).reply(200, '<p>{{country}}</p>', html)
       .get(`/${org}/sat/nl-nl/placeholders.json`)
       .reply(503);
-    const log = { error: sinon.spy() };
-    await assert.rejects(run({ org, log }), (e) => e.statusCode === 424 && e.message.includes('(503)'));
-    assert.ok(log.error.calledOnce);
+    await assert.rejects(run({ org }), (e) => e.statusCode === 424 && e.message.includes('(503)'));
   });
+
+  for (const status of [401, 403]) {
+    it(`fails with 424 when the site config returns ${status}, so admin does not fall back`, async () => {
+      const org = nextOrg();
+      mockLocales(org, 'sat', [], status);
+      const log = { error: sinon.spy() };
+      await assert.rejects(
+        run({ org, locales: null, log }),
+        (e) => e.statusCode === 424 && e.message.includes(`(${status})`),
+      );
+      // A 401 is mapped here and logged; a 403 is already a 424 and is left to the catch-all.
+      assert.equal(log.error.callCount, status === 401 ? 1 : 0);
+    });
+  }
 
   it('turns a failure to read the site config into 424', async () => {
     const org = nextOrg();
     nock(ADMIN_ORIGIN).get(`/config/${org}/sat/`).reply(500);
     const log = { error: sinon.spy() };
     await assert.rejects(run({ org, locales: null, log }), (e) => e.statusCode === 424);
+    assert.equal(log.error.callCount, 0);
   });
 
   it('turns an unexpected error into 424 without its message', async () => {
@@ -129,5 +161,6 @@ describe('localize overlay route', () => {
     content().get(`/${org}/sat/nl-nl/page`).replyWithError('secret detail');
     const log = { error: sinon.spy() };
     await assert.rejects(run({ org, log }), (e) => e.statusCode === 424 && e.message === 'localization failed');
+    assert.equal(log.error.callCount, 1);
   });
 });
