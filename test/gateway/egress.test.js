@@ -270,6 +270,23 @@ describe('POST /egress', () => {
     assert.equal(res.body.error, 'vendor-timeout');
   });
 
+  it('bounds reading the request by the maximum deadline', async () => {
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{'));
+      },
+    });
+    const req = new Request('https://worker.example/egress', {
+      method: 'POST', headers: { Authorization: 'Bearer tok' }, body: stream, duplex: 'half',
+    });
+    const context = createContext(env({ CONNECTORS, CREDENTIALS: fakeKv() }), execCtx());
+    const pending = main(req, { ...context, log });
+    await clock.tickAsync(30000);
+    const res = await pending;
+    assert.equal(res.status, 504);
+  });
+
   it('caps the request body at 10 MB', async () => {
     const res = await egress(withRequest({ body: 'x'.repeat(10 * 1024 * 1024 + 1) }));
     assert.equal(res.status, 413);

@@ -345,7 +345,7 @@ async function run(env, token, req, deadline) {
 async function egress({ env, log }, { request }) {
   const start = Date.now();
   const token = bearerToken(request);
-  const req = parse(await readBody(request));
+  const req = parse(await withDeadline(readBody(request), start + MAX_DEADLINE_MS));
   if (!req.locations.length) {
     throw denied('scope-required', 'scope.locations is empty');
   }
