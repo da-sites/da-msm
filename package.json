@@ -6,7 +6,7 @@
     "prepare": "husky",
     "lint": "eslint .",
     "test": "c8 mocha",
-    "dev": "cf dev",
+    "dev": "cf dev --mode dev",
     "deploy": "cf deploy",
     "deploy:preview": "cf previews deploy",
     "cleanup:preview": "cf previews delete \"$(git branch --show-current)\" --worker da-msm",
