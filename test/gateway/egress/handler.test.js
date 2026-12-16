@@ -178,6 +178,15 @@ describe('POST /gateway/egress', () => {
       assert.equal(record.vendorStatus, undefined);
     });
 
+    it('drops a connector version that is not a plain version', async () => {
+      allChecks();
+      const version = '/private/doc?key=MARKER';
+      await egress({ ...BODY, connector: { id: 'sample', version } });
+      const line = log.info.firstCall.args[0];
+      assert.equal(audit().version, null);
+      assert.ok(!line.includes('MARKER'));
+    });
+
     it('logs a request that fails before parsing without org or site', async () => {
       await egress('{nope');
       const record = audit();

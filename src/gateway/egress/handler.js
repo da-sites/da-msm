@@ -21,6 +21,8 @@ import {
   checkScope, checkWrite, denied, resolveConnector,
 } from './scope.js';
 
+const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,40})?$/;
+
 async function run(env, token, req, deadline, audit) {
   const {
     org, site, locations, connector,
@@ -45,7 +47,7 @@ async function egress({ env }, { request, audit }) {
     org: req.org,
     site: req.site,
     connector: req.connector.id,
-    version: req.connector.version,
+    version: VERSION.test(req.connector.version) ? req.connector.version : null,
     vendorMethod: req.method,
     vendorHost: req.url.host,
   });
