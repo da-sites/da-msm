@@ -139,21 +139,28 @@ function bearer(token) {
  * Returns the bearer headers for a `token-exchange` manifest. `renew` drops a cached token and
  * signs in again; it is null when the token was not taken from the cache.
  */
-export default async function tokenExchange({ auth, egressHosts }, values, key, deadline) {
+export default async function tokenExchange(
+  { auth, egressHosts },
+  values,
+  key,
+  deadline,
+  keepAlive,
+) {
   if (!auth.tokenUrl || !auth.tokenRequest?.body || !auth.tokenResponse?.accessToken) {
     throw unsupported('token-exchange needs tokenUrl, tokenRequest, and tokenResponse');
   }
   const load = (previous) => renew(auth, egressHosts, values, previous, deadline);
+  const sign = () => obtain(key, load, deadline, keepAlive);
   const cached = cachedToken(key);
   if (!cached) {
-    return { headers: bearer(await obtain(key, load, deadline)), renew: null };
+    return { headers: bearer(await sign()), renew: null };
   }
   return {
     headers: bearer(cached),
     renew: async () => {
       forget(key, cached);
       const current = cachedToken(key);
-      return bearer(current ?? await obtain(key, load, deadline));
+      return bearer(current ?? await sign());
     },
   };
 }

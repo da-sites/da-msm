@@ -22,7 +22,7 @@ import {
   checkScope, checkWrite, denied, resolveConnector,
 } from './scope.js';
 
-async function run(env, token, req, deadline, audit) {
+async function run(env, token, req, deadline, audit, keepAlive) {
   const {
     org, site, locations, connector,
   } = req;
@@ -47,13 +47,13 @@ async function run(env, token, req, deadline, audit) {
   checkHeaders(req.headers, manifest.egressHeaders);
   const { values, ids } = await resolveCredentials(env, org, config, connector.id, manifest);
   const key = [org, config.site, connector.id, ...ids].join('/');
-  const auth = await authorize(manifest, values, key, deadline);
+  const auth = await authorize(manifest, values, key, deadline, keepAlive);
   const headers = outgoingHeaders(req.headers, auth.headers);
   const result = await forward(req, headers, deadline, auth.renew);
   return result ?? forward(req, outgoingHeaders(req.headers, await auth.renew()), deadline);
 }
 
-async function egress({ env }, { request, audit }) {
+async function egress({ env, execCtx }, { request, audit }) {
   const start = Date.now();
   const token = bearerToken(request);
   const req = parse(await withDeadline(readBody(request), start + MAX_DEADLINE_MS));
@@ -64,7 +64,8 @@ async function egress({ env }, { request, audit }) {
     vendorMethod: req.method,
   });
   const deadline = start + req.deadlineMs;
-  const result = await withDeadline(run(env, token, req, deadline, audit), deadline);
+  const keepAlive = (promise) => execCtx.waitUntil(promise);
+  const result = await withDeadline(run(env, token, req, deadline, audit, keepAlive), deadline);
   Object.assign(audit, { vendorStatus: result.status });
   return json(result, 200, { 'Cache-Control': 'no-store' });
 }

@@ -9,12 +9,31 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+export const MAX_ENTRIES = 1000;
 const tokens = new Map();
 
-function fetchToken(key, load, previous) {
+function isPending(entry) {
+  return !entry.token && entry.deadline > Date.now();
+}
+
+function evict(keep) {
+  for (const [key, entry] of tokens) {
+    if (key !== keep && !isPending(entry)) {
+      tokens.delete(key);
+      return;
+    }
+  }
+}
+
+function fetchToken(key, load, previous, deadline, keepAlive) {
   const pending = load(previous);
-  const entry = { pending };
+  const entry = { pending, deadline };
+  tokens.delete(key);
   tokens.set(key, entry);
+  if (tokens.size > MAX_ENTRIES) {
+    evict(key);
+  }
+  keepAlive?.(pending.then(() => {}, () => {}));
   pending.then((token) => {
     if (tokens.get(key) !== entry) {
       return;
@@ -33,25 +52,36 @@ function fetchToken(key, load, previous) {
 }
 
 /**
- * Returns a token for `key`, sharing a pending `load(previous)` with parallel callers.
+ * Returns a token for `key`, sharing a pending `load(previous)` with parallel callers. A
+ * pending sign-in past the deadline of the request that started it is replaced.
  */
-export async function obtain(key, load, deadline) {
+export async function obtain(key, load, deadline, keepAlive) {
   const entry = tokens.get(key);
-  const shared = entry && !entry.token;
-  const pending = shared ? entry.pending : fetchToken(key, load, entry?.token);
+  const shared = entry && isPending(entry);
+  const pending = shared
+    ? entry.pending : fetchToken(key, load, entry?.token, deadline, keepAlive);
   try {
     return await pending;
   } catch (e) {
     if (!shared || e.code !== 'vendor-timeout' || Date.now() >= deadline) {
       throw e;
     }
-    return obtain(key, load, deadline);
+    return obtain(key, load, deadline, keepAlive);
   }
 }
 
 export function cachedToken(key) {
   const token = tokens.get(key)?.token;
-  return token && token.expiresAt > Date.now() ? token : null;
+  if (!token) {
+    return null;
+  }
+  if (token.expiresAt > Date.now()) {
+    return token;
+  }
+  if (!token.refreshToken) {
+    tokens.delete(key);
+  }
+  return null;
 }
 
 export function forget(key, token) {

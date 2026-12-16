@@ -341,6 +341,98 @@ describe('POST /gateway/egress', () => {
       assert.ok(nock.isDone());
     });
 
+    function siteChecks(site, translation, base) {
+      ping(site, ...(base ? [base] : []));
+      nock(ADMIN_ORIGIN).head(`/source/o/${site}/fr`)
+        .reply(200, '', { 'x-da-actions': `/o/${site}/fr=read,write` });
+      source(site, 'locations.json', 200, LOCATIONS);
+      source(site, 'translation.json', 200, translation);
+      if (base) {
+        source(base, 'translation.json', 200, TRANSLATION);
+      }
+      manifest(TOKEN_MANIFEST);
+    }
+
+    function credentials(id) {
+      return sheet({
+        connectors: [{ id: 'sample' }],
+        credentials: [{ connector: 'sample', field: 'apiKey', id }],
+      });
+    }
+
+    function forSite(site) {
+      return { ...BODY, scope: { ...BODY.scope, site } };
+    }
+
+    function tokenFor(apiKey, value) {
+      nock(VENDOR).post('/auth', { key: apiKey }).reply(200, { token: value, expires: 3600 });
+    }
+
+    function vendor(value) {
+      nock(VENDOR).matchHeader('authorization', `Bearer ${value}`).post('/v1/jobs')
+        .reply(200, value, { 'content-type': 'text/plain' });
+    }
+
+    function vendorPending() {
+      return nock.pendingMocks().filter((mock) => mock.includes(VENDOR));
+    }
+
+    async function call(site, kv) {
+      return (await egress(forSite(site), { kv })).body.body;
+    }
+
+    it('signs in separately for two config sites of the same connector', async () => {
+      const kv = fakeKv({
+        'cred:cred_a': { ...RECORD, site: 's' },
+        'cred:cred_b': { ...RECORD, site: 's2', value: 'other-key' },
+      });
+      siteChecks('s', credentials('cred_a'));
+      tokenFor('secret-key', 't1');
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+
+      siteChecks('s2', credentials('cred_b'));
+      tokenFor('other-key', 't2');
+      vendor('t2');
+      assert.equal(await call('s2', kv), 't2');
+
+      siteChecks('s', credentials('cred_a'));
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+      assert.deepEqual(vendorPending(), []);
+    });
+
+    it('signs in again when the credential id changes', async () => {
+      const kv = fakeKv({
+        'cred:cred_a': RECORD,
+        'cred:cred_b': { ...RECORD, value: 'rotated-key' },
+      });
+      siteChecks('s', credentials('cred_a'));
+      tokenFor('secret-key', 't1');
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+
+      siteChecks('s', credentials('cred_b'));
+      tokenFor('rotated-key', 't2');
+      vendor('t2');
+      assert.equal(await call('s', kv), 't2');
+      assert.deepEqual(vendorPending(), []);
+    });
+
+    it('shares one token between request sites that use the same config site', async () => {
+      const kv = fakeKv({ 'cred:cred_a': { ...RECORD, site: 'base' } });
+      const use = sheet({ use: [{ site: 'base' }] });
+      siteChecks('s', use, 'base');
+      tokenFor('secret-key', 't1');
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+
+      siteChecks('s2', use, 'base');
+      vendor('t1');
+      assert.equal(await call('s2', kv), 't1');
+      assert.deepEqual(vendorPending(), []);
+    });
+
     it('fails with vendor-sign-in-required when the vendor rejects the credentials', async () => {
       tokenChecks();
       nock(VENDOR).post('/auth').reply(403);

@@ -22,12 +22,12 @@ const profiles = {
  * Returns the auth headers for a call, and a `renew` function when the vendor may reject a
  * cached token with a 401.
  */
-export async function authorize(manifest, values, key, deadline) {
+export async function authorize(manifest, values, key, deadline, keepAlive) {
   const profile = manifest.auth?.profile;
   if (!Object.hasOwn(profiles, profile ?? '')) {
     throw new GatewayError(501, 'auth-profile-unsupported', `auth profile ${profile} is not supported`);
   }
-  const auth = await profiles[profile](manifest, values, key, deadline);
+  const auth = await profiles[profile](manifest, values, key, deadline, keepAlive);
   if (Object.values(auth.headers).some((value) => typeof value !== 'string' || !value)) {
     throw new GatewayError(409, 'secret-missing', 'a credential the auth profile needs is not set');
   }
