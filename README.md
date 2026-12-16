@@ -378,7 +378,7 @@ Optional tuning vars (positive integers; invalid or missing values fall back to 
 
 `CONNECTORS` (JSON) is the hand-maintained allow list of translation connectors that the gateway serves, as `{ [id]: { version, integrity } }`. Production starts empty. Previews list the `sample` connector from [adobe/aem-translation-connectors](https://github.com/adobe/aem-translation-connectors). Copy `version` and `integrity` from the connector's published `dist/connector.json`.
 
-The gateway also uses `AEM_ADMIN_ORIGIN` (Helix 5/6 detection), `AEM_API_ORIGIN` (Helix 6 permissions), and the `CREDENTIALS` KV namespace (credential store). The KV binding has no id, so the first deploy creates the namespace.
+The gateway also uses `AEM_ADMIN_ORIGIN` (Helix 5/6 detection), `AEM_API_ORIGIN` (Helix 6 permissions), and the `CREDENTIALS` KV namespace (credential store). The KV binding has no id in production, so the first deploy creates the namespace. Previews do not create one, so all previews share the `da-msm-preview-credentials` namespace, bound by id.
 
 ## Code Layout
 
