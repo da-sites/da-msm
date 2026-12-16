@@ -39,7 +39,23 @@ export class GatewayError extends Error {
   }
 }
 
-export function gatewayRoute(methods) {
+export const AUDIT_FIELDS = [
+  'org', 'site', 'configSite', 'connector', 'version',
+  'vendorMethod', 'vendorHost', 'vendorStatus', 'authProfile',
+];
+
+function auditFields(record) {
+  const fields = {};
+  for (const key of AUDIT_FIELDS) {
+    const value = record[key];
+    if (value === null || ['string', 'number'].includes(typeof value)) {
+      fields[key] = value;
+    }
+  }
+  return fields;
+}
+
+export function gatewayRoute(methods, { audit } = {}) {
   const allow = [...Object.keys(methods), 'OPTIONS'].join(', ');
   return async (context, info) => {
     const { method } = info.request;
@@ -50,14 +66,32 @@ export function gatewayRoute(methods) {
     if (!handler) {
       return errorResponse(405, 'method-not-allowed', `${method} is not allowed`, { Allow: allow });
     }
+    const start = Date.now();
+    const record = typeof audit === 'string' ? {} : undefined;
+    let response;
+    let error;
     try {
-      return await handler(context, info);
+      response = await handler(context, { ...info, audit: record });
     } catch (e) {
       if (e instanceof GatewayError) {
-        return errorResponse(e.status, e.code, e.message);
+        error = e.code;
+        response = errorResponse(e.status, e.code, e.message);
+      } else {
+        error = 'internal-error';
+        context.log.error(`unhandled gateway error: ${method}${record ? ` ${audit}` : ''}`, e);
+        response = errorResponse(500, 'internal-error', 'internal error');
       }
-      context.log.error(`unhandled gateway error: ${method} ${new URL(info.request.url).pathname}`, e);
-      return errorResponse(500, 'internal-error', 'internal error');
     }
+    if (record) {
+      context.log.info(JSON.stringify({
+        event: audit,
+        method,
+        status: response.status,
+        error,
+        durationMs: Date.now() - start,
+        ...auditFields(record),
+      }));
+    }
+    return response;
   };
 }
