@@ -9,7 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { bearerToken, userId } from '../shared/auth.js';
+import { bearerToken } from '../shared/auth.js';
 import { canWrite } from '../shared/backend.js';
 import { getManifest } from '../shared/manifests.js';
 import {
@@ -89,7 +89,6 @@ async function create({ env }, { request }) {
     connector,
     field,
     value,
-    createdBy: userId(token),
     createdAt: new Date().toISOString(),
   }));
   if (old && !old.expiresAt) {

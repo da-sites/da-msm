@@ -18,12 +18,3 @@ export function bearerToken(request) {
   }
   return match[1];
 }
-
-export function userId(token) {
-  try {
-    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(payload)).user_id ?? null;
-  } catch {
-    return null;
-  }
-}

@@ -20,7 +20,7 @@ const PATH = '/.da/loc/config/translation.json';
 const CONNECTORS = {
   sample: { version: '1.0.0', integrity: 'sha384-YkSnem/1c66adKoI2Wmbsa/JIslfmt9PvWc3+HfeG+fZU1dRPKmRnHTJUa0arNHx' },
 };
-const TOKEN = `x.${btoa(JSON.stringify({ user_id: 'u1@AdobeID' }))}.y`;
+const TOKEN = 'ims-token';
 
 function writable(actions = 'read,write', status = 200) {
   nock(AEM_ADMIN_ORIGIN).get('/ping/o/s').reply(200);
@@ -77,7 +77,6 @@ describe('POST /gateway/credentials', () => {
       connector: 'sample',
       field: 'apiKey',
       value: 'secret',
-      createdBy: 'u1@AdobeID',
       createdAt: undefined,
     });
     assert.ok(Date.parse(record.createdAt));

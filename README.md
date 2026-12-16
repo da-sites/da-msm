@@ -433,7 +433,8 @@ imports the npm packages instead and the vendored files go away.
 deletes one. Both need the user's IMS token and write on the site's `/.da/loc/config/translation.json`.
 The gateway does not verify the token itself: the write check calls DA (Helix 5) or AEM (Helix 6) with
 it, and a backend `401` becomes `401 unauthenticated`. A record replaced with `replaces` expires after
-one hour.
+one hour. A stored record holds `org`, `site`, `connector`, `field`, `value` and `createdAt`
+(plus `expiresAt` once replaced), and no user identity.
 
 ## Development
 

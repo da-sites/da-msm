@@ -10,12 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import assert from 'node:assert/strict';
-import { bearerToken, userId } from '../../../src/gateway/shared/auth.js';
-
-function jwt(payload) {
-  const encode = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return `${encode({ alg: 'none' })}.${encode(payload)}.sig`;
-}
+import { bearerToken } from '../../../src/gateway/shared/auth.js';
 
 describe('gateway auth', () => {
   it('reads the bearer token', () => {
@@ -30,11 +25,5 @@ describe('gateway auth', () => {
         { status: 401, code: 'unauthenticated' },
       );
     }
-  });
-
-  it('reads user_id from the token payload', () => {
-    assert.equal(userId(jwt({ user_id: 'u1@AdobeID' })), 'u1@AdobeID');
-    assert.equal(userId(jwt({ sub: 'x' })), null);
-    assert.equal(userId('not-a-jwt'), null);
   });
 });
