@@ -21,13 +21,14 @@ import {
   checkScope, checkWrite, denied, resolveConnector,
 } from './scope.js';
 
-async function run(env, token, req, deadline) {
+async function run(env, token, req, deadline, audit) {
   const {
     org, site, locations, connector,
   } = req;
   await checkWrite(env, token, org, site, locations);
   await checkScope(env, token, org, site, locations);
   const { config, manifest } = await resolveConnector(env, token, org, site, connector.id);
+  Object.assign(audit, { configSite: config.site, authProfile: manifest.auth.profile });
   if (!isAllowedUrl(req.url, manifest.egressHosts)) {
     throw denied('egress-denied', `${req.url.host} is not an egress host of ${connector.id}`);
   }
@@ -36,18 +37,25 @@ async function run(env, token, req, deadline) {
   return forward(req, headers, deadline);
 }
 
-async function egress({ env, log }, { request }) {
+async function egress({ env }, { request, audit }) {
   const start = Date.now();
   const token = bearerToken(request);
   const req = parse(await withDeadline(readBody(request), start + MAX_DEADLINE_MS));
+  Object.assign(audit, {
+    org: req.org,
+    site: req.site,
+    connector: req.connector.id,
+    version: req.connector.version,
+    vendorMethod: req.method,
+    vendorHost: req.url.host,
+  });
   if (!req.locations.length) {
     throw denied('scope-required', 'scope.locations is empty');
   }
   const deadline = start + req.deadlineMs;
-  const result = await withDeadline(run(env, token, req, deadline), deadline);
-  const { org, site, connector } = req;
-  log.info(`egress ${org}/${site} ${connector.id}@${connector.version} ${req.method} ${req.url.host} ${result.status} ${Date.now() - start}ms`);
+  const result = await withDeadline(run(env, token, req, deadline, audit), deadline);
+  Object.assign(audit, { vendorStatus: result.status });
   return json(result, 200, { 'Cache-Control': 'no-store' });
 }
 
-export default gatewayRoute({ POST: egress });
+export default gatewayRoute({ POST: egress }, { audit: 'egress' });

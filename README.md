@@ -454,6 +454,11 @@ host names (`localhost`, `.local`, `.internal`, and similar) are denied even whe
 (`*.com`, `*.co.uk`, `*.workers.dev`) are ignored. The
 deadline is at most 30 seconds, and request and response bodies are capped at 10 MB.
 
+Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
+fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,
+`connector`, `version`, `vendorMethod`, `vendorHost` (host only), `vendorStatus`, and `authProfile`.
+It never contains bodies, headers, paths, queries, credentials, tokens, or user identifiers.
+
 ## Development
 
 ### Local Development

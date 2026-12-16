@@ -131,9 +131,75 @@ describe('POST /gateway/egress', () => {
     assert.equal(res.body.bodyEncoding, undefined);
     assert.equal(res.body.headers['x-req'], 'r');
     assert.equal(res.body.headers['set-cookie'], undefined);
-    const line = log.info.firstCall.args[0];
-    assert.match(line, /sample@0\.9\.0 POST api\.sample\.example\.com 201/);
-    assert.doesNotMatch(line, /secret-key/);
+  });
+
+  describe('audit record', () => {
+    function audit() {
+      assert.equal(log.info.callCount, 1);
+      return JSON.parse(log.info.firstCall.args[0]);
+    }
+
+    it('logs one record for a successful call without sensitive data', async () => {
+      allChecks();
+      nock(VENDOR).post('/v1/jobs').query({ apiKey: 'secret' })
+        .reply(201, { id: 'job-body-text' }, { 'Content-Type': 'application/json' });
+      await egress(withRequest({ url: `${VENDOR}/v1/jobs?apiKey=secret` }));
+      const record = audit();
+      assert.equal(record.event, 'egress');
+      assert.equal(record.method, 'POST');
+      assert.equal(record.status, 200);
+      assert.equal(record.error, undefined);
+      assert.equal(typeof record.durationMs, 'number');
+      assert.equal(record.org, 'o');
+      assert.equal(record.site, 's');
+      assert.equal(record.configSite, 's');
+      assert.equal(record.connector, 'sample');
+      assert.equal(record.version, '0.9.0');
+      assert.equal(record.vendorMethod, 'POST');
+      assert.equal(record.vendorHost, 'api.sample.example.com');
+      assert.equal(record.vendorStatus, 201);
+      assert.equal(record.authProfile, 'api-key-header');
+      const line = log.info.firstCall.args[0];
+      ['secret', 'tok', 'stolen', '/v1/jobs', 'job-body-text', '"a":1'].forEach((text) => {
+        assert.ok(!line.includes(text), text);
+      });
+    });
+
+    it('logs a denied call with what is known so far', async () => {
+      allChecks();
+      await egress(withRequest({ url: 'https://evil.example.com/x?y=1' }));
+      const record = audit();
+      assert.equal(record.status, 403);
+      assert.equal(record.error, 'egress-denied');
+      assert.equal(record.org, 'o');
+      assert.equal(record.site, 's');
+      assert.equal(record.connector, 'sample');
+      assert.equal(record.vendorHost, 'evil.example.com');
+      assert.equal(record.vendorStatus, undefined);
+    });
+
+    it('logs a request that fails before parsing without org or site', async () => {
+      await egress('{nope');
+      const record = audit();
+      assert.equal(record.status, 400);
+      assert.equal(record.error, 'invalid-request');
+      assert.equal(record.org, undefined);
+      assert.equal(record.site, undefined);
+    });
+
+    it('logs the pointed-at config site', async () => {
+      ping('s', 'base');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, sheet({ use: [{ site: 'base' }] }));
+      source('base', 'translation.json', 200, TRANSLATION);
+      manifest();
+      nock(VENDOR).post('/v1/jobs').reply(200, 'ok');
+      await egress(BODY, { kv: fakeKv({ 'cred:cred_a': { ...RECORD, site: 'base' } }) });
+      const record = audit();
+      assert.equal(record.site, 's');
+      assert.equal(record.configSite, 'base');
+    });
   });
 
   it('sends and returns binary bodies as base64', async () => {
