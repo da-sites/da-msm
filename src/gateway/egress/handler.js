@@ -18,15 +18,19 @@ import { isAllowedUrl } from './hosts.js';
 import { MAX_DEADLINE_MS, withDeadline } from './limits.js';
 import { parse, readBody } from './request.js';
 import {
-  checkScope, checkWrite, denied, resolveConnector,
+  checkConfigWrite, checkScope, checkWrite, denied, resolveConnector,
 } from './scope.js';
 
 async function run(env, token, req, deadline, audit) {
   const {
     org, site, locations, connector,
   } = req;
-  await checkWrite(env, token, org, site, locations);
-  await checkScope(env, token, org, site, locations);
+  if (locations.length) {
+    await checkWrite(env, token, org, site, locations);
+    await checkScope(env, token, org, site, locations);
+  } else {
+    await checkConfigWrite(env, token, org, site);
+  }
   const { config, manifest } = await resolveConnector(env, token, org, site, connector.id);
   Object.assign(audit, {
     configSite: config.site, version: manifest.version, authProfile: manifest.auth.profile,
@@ -52,9 +56,6 @@ async function egress({ env }, { request, audit }) {
     connector: req.connector.id,
     vendorMethod: req.method,
   });
-  if (!req.locations.length) {
-    throw denied('scope-required', 'scope.locations is empty');
-  }
   const deadline = start + req.deadlineMs;
   const result = await withDeadline(run(env, token, req, deadline, audit), deadline);
   Object.assign(audit, { vendorStatus: result.status });

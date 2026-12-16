@@ -428,10 +428,42 @@ describe('POST /gateway/egress', () => {
       });
     });
 
-    it('rejects an empty scope', async () => {
-      const res = await egress({ ...BODY, scope: { ...BODY.scope, locations: [] } });
+    it('forwards a config-scope call with write on the translation config', async () => {
+      ping('s');
+      writable('/.da/loc/config/translation.json');
+      source('s', 'translation.json', 200, TRANSLATION);
+      manifest();
+      nock(VENDOR).get('/v1/projects').matchHeader('x-api-key', 'secret-key').reply(200, '[]', { 'content-type': 'application/json' });
+      const res = await egress({
+        ...BODY,
+        scope: { org: 'o', site: 's', locations: [] },
+        request: { url: `${VENDOR}/v1/projects` },
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.status, 200);
+      assert.equal(res.body.body, '[]');
+    });
+
+    it('denies a config-scope call without write on the translation config', async () => {
+      ping('s');
+      writable('/.da/loc/config/translation.json', 'read');
+      const res = await egress({ ...BODY, scope: { org: 'o', site: 's', locations: [] } });
       assert.equal(res.status, 403);
-      assert.equal(res.body.error, 'scope-required');
+      assert.equal(res.body.error, 'forbidden-config');
+    });
+
+    it('runs the connector and host checks on a config-scope call', async () => {
+      ping('s');
+      writable('/.da/loc/config/translation.json');
+      source('s', 'translation.json', 200, TRANSLATION);
+      manifest();
+      const res = await egress({
+        ...BODY,
+        scope: { org: 'o', site: 's', locations: [] },
+        request: { url: 'https://evil.example.com/' },
+      });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'egress-denied');
     });
 
     it('requires write on every location', async () => {
