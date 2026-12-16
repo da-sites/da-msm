@@ -18,6 +18,9 @@ import {
 
 const CONFIG_PATH = '/.da/loc/config/translation.json';
 const REPLACED_TTL_SECONDS = 60 * 60;
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_VALUE_BYTES = 8 * 1024;
+const MAX_ID_LENGTH = 128;
 
 function invalid(message) {
   return new GatewayError(400, 'invalid-request', message);
@@ -39,9 +42,33 @@ async function checkWrite(env, token, org, site) {
   }
 }
 
+async function readBytes(request) {
+  const reader = request.body?.getReader();
+  const chunks = [];
+  let size = 0;
+  const pump = async () => {
+    const { done, value } = await reader.read();
+    if (done) {
+      return;
+    }
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      reader.cancel().catch(() => {});
+      throw new GatewayError(413, 'payload-too-large', `body exceeds ${MAX_BODY_BYTES} bytes`);
+    }
+    chunks.push(value);
+    await pump();
+  };
+  if (reader) {
+    await pump();
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
 async function readBody(request) {
+  const bytes = await readBytes(request);
   try {
-    return await request.json();
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     throw invalid('body is not valid JSON');
   }
@@ -61,6 +88,12 @@ async function create({ env }, { request }) {
     throw invalid('connector, field, and value are required');
   }
   if (replaces !== undefined && typeof replaces !== 'string') {
+    throw invalid('replaces must be a credential id');
+  }
+  if (new TextEncoder().encode(value).length > MAX_VALUE_BYTES) {
+    throw invalid(`value exceeds ${MAX_VALUE_BYTES} bytes`);
+  }
+  if (replaces !== undefined && replaces.length > MAX_ID_LENGTH) {
     throw invalid('replaces must be a credential id');
   }
   await checkWrite(env, token, org, site);
@@ -109,6 +142,9 @@ async function remove({ env }, { request, id }) {
   const site = params.get('site');
   if (!isName(org) || !isName(site)) {
     throw invalid('org and site are required');
+  }
+  if (id.length > MAX_ID_LENGTH) {
+    throw invalid('id must be a credential id');
   }
   await checkWrite(env, token, org, site);
   const record = await env.CREDENTIALS.get(`cred:${id}`, 'json');

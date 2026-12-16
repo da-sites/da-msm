@@ -434,7 +434,7 @@ deletes one. Both need the user's IMS token and write on the site's `/.da/loc/co
 The gateway does not verify the token itself: the write check calls DA (Helix 5) or AEM (Helix 6) with
 it, and a backend `401` becomes `401 unauthenticated`. A record replaced with `replaces` expires after
 one hour. A stored record holds `org`, `site`, `connector`, `field`, `value` and `createdAt`
-(plus `expiresAt` once replaced), and no user identity.
+(plus `expiresAt` once replaced), and no user identity. A request body over 64 KiB is rejected with `413`, and a `value` over 8 KiB with `400`.
 
 ## Development
 

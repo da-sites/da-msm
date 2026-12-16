@@ -130,6 +130,46 @@ describe('POST /gateway/credentials', () => {
     assert.deepEqual(cases.map((kv) => kv.puts.length), [0, 0, 0, 0, 0]);
   });
 
+  it('rejects a body over the size limit without trusting content-length', async () => {
+    const kv = fakeKv();
+    const chunk = new Uint8Array(32 * 1024).fill(32);
+    let pulled = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const res = await call('/gateway/credentials', { method: 'POST', body, duplex: 'half' }, kv);
+    await assertError(res, 413, 'payload-too-large');
+    assert.ok(pulled <= 4);
+    assert.equal(kv.puts.length, 0);
+  });
+
+  it('rejects a body over the size limit announced by content-length', async () => {
+    const kv = fakeKv();
+    const big = JSON.stringify({ ...BODY, value: 'a'.repeat(65 * 1024) });
+    await assertError(await post(big, kv), 413, 'payload-too-large');
+    assert.equal(kv.puts.length, 0);
+  });
+
+  it('rejects an oversized value, replaces, or an empty body', async () => {
+    const kv = fakeKv();
+    const gets = [];
+    const get = kv.get.bind(kv);
+    kv.get = (...args) => {
+      gets.push(args);
+      return get(...args);
+    };
+    await assertError(await post({ ...BODY, value: 'a'.repeat(8 * 1024 + 1) }, kv), 400, 'invalid-request');
+    await assertError(await post({ ...BODY, value: 'é'.repeat(4 * 1024 + 1) }, kv), 400, 'invalid-request');
+    await assertError(await post({ ...BODY, replaces: 'r'.repeat(129) }, kv), 400, 'invalid-request');
+    await assertError(await call('/gateway/credentials', { method: 'POST' }, kv), 400, 'invalid-request');
+    await assertError(await call('/gateway/credentials', { method: 'POST', body: new Uint8Array([0xff]) }, kv), 400, 'invalid-request');
+    assert.equal(gets.length, 0);
+    assert.equal(kv.puts.length, 0);
+  });
+
   it('requires a token', async () => {
     const req = new Request('https://worker.example/gateway/credentials', { method: 'POST', body: '{}' });
     const res = await worker.fetch(req, env({ CONNECTORS, CREDENTIALS: fakeKv() }), execCtx());
@@ -210,6 +250,11 @@ describe('DELETE /gateway/credentials/{id}', () => {
 
   it('requires org and site', async () => {
     await assertError(await del('cred_a', '?org=o', fakeKv()), 400, 'invalid-request');
+  });
+
+  it('rejects an id over the length limit', async () => {
+    const kv = fakeKv();
+    await assertError(await del('c'.repeat(129), '?org=o&site=s', kv), 400, 'invalid-request');
   });
 
   it('requires write on the translation config', async () => {
