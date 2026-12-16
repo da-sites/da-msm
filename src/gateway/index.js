@@ -9,12 +9,4 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { gatewayRoute, json } from './response.js';
-
-export default gatewayRoute({
-  GET: ({ env }) => json(
-    { connectors: env.CONNECTORS ?? {} },
-    200,
-    { 'Cache-Control': 'public, max-age=300' },
-  ),
-});
+export { default as connectors } from './connectors/handler.js';

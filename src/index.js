@@ -12,17 +12,18 @@
 import { Router } from './router/Router.js';
 import contentHandler from './content/handler.js';
 import localizeHandler from './localize/handler.js';
-import connectorsHandler from './gateway/connectors.js';
+import { connectors } from './gateway/index.js';
 import { createContext } from './support/context.js';
 import catchAll from './wrappers/catch-all.js';
 
 /**
- * Routes match in registration order, so register specific routes (e.g. `/egress`)
+ * Routes match in registration order, so register specific routes (e.g. `/gateway/egress`)
  * before the `/:org/:site/*` content route.
+ * The `/gateway/*` and `/localize/*` routes shadow content for orgs named `gateway` and `localize`.
  */
 export const router = new Router()
   .add('/localize/:org/:site/*', localizeHandler)
-  .add('/connectors', connectorsHandler)
+  .add('/gateway/connectors', connectors)
   .add('/:org/:site/*', contentHandler);
 
 /**

@@ -414,7 +414,8 @@ src/
   content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing,
                       locale placeholders and links
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
-  gateway/            translation gateway routes: /connectors, CORS, JSON error shape
+  gateway/            translation gateway under /gateway: index.js exports the route handlers,
+                      connectors/ route, shared/ CORS and JSON error shape
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
@@ -422,18 +423,18 @@ src/
 ```
 
 Register routes in `src/index.js`. Routes match in registration order, so register a specific
-route such as `/egress` before the `/:org/:site/*` content route. A handler is
+route such as `/gateway/egress` before the `/:org/:site/*` content route. A handler is
 `(context, info) => Response`. `context` holds `env`, `settings`, `log` and `execCtx`. `info`
 holds `request`, the route variables (`org`, `site`, `path`) and `queryString`. An error with a
 `statusCode` becomes that status; any other error becomes a logged `500`.
 
-Gateway routes use `gatewayRoute` from `src/gateway/response.js`. It answers CORS preflights,
+Gateway routes use `gatewayRoute` from `src/gateway/shared/response.js`. It answers CORS preflights,
 rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use one JSON shape:
 `{ "error": "<code>", "message": "..." }`.
 
 ### Translation gateway
 
-`GET /connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
+`GET /gateway/connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
 It is public and cached for 5 minutes. Browsers load each connector's manifest and entry from
 jsDelivr at that exact version.
 

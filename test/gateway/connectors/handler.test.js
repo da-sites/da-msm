@@ -10,21 +10,21 @@
  * governing permissions and limitations under the License.
  */
 import assert from 'node:assert/strict';
-import worker from '../../src/index.js';
+import worker from '../../../src/index.js';
 import {
   env, execCtx, request, setup, teardown,
-} from '../utils.js';
+} from '../../utils.js';
 
 const CONNECTORS = {
   sample: { version: '1.0.0', integrity: 'sha384-abc' },
 };
 
-describe('GET /connectors', () => {
+describe('GET /gateway/connectors', () => {
   beforeEach(setup);
   afterEach(teardown);
 
   it('returns the allowed connectors', async () => {
-    const res = await worker.fetch(request('/connectors'), env({ CONNECTORS }), execCtx());
+    const res = await worker.fetch(request('/gateway/connectors'), env({ CONNECTORS }), execCtx());
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('Content-Type'), 'application/json');
     assert.equal(res.headers.get('Cache-Control'), 'public, max-age=300');
@@ -33,18 +33,18 @@ describe('GET /connectors', () => {
   });
 
   it('does not require a token', async () => {
-    const req = new Request('https://worker.example/connectors');
+    const req = new Request('https://worker.example/gateway/connectors');
     const res = await worker.fetch(req, env({ CONNECTORS }), execCtx());
     assert.equal(res.status, 200);
   });
 
   it('returns an empty map when no connectors are configured', async () => {
-    const res = await worker.fetch(request('/connectors'), env(), execCtx());
+    const res = await worker.fetch(request('/gateway/connectors'), env(), execCtx());
     assert.deepEqual(await res.json(), { connectors: {} });
   });
 
   it('answers a CORS preflight', async () => {
-    const req = request('/connectors', { method: 'OPTIONS' });
+    const req = request('/gateway/connectors', { method: 'OPTIONS' });
     const res = await worker.fetch(req, env(), execCtx());
     assert.equal(res.status, 204);
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
@@ -52,7 +52,7 @@ describe('GET /connectors', () => {
   });
 
   it('rejects other methods with the gateway error shape', async () => {
-    const req = request('/connectors', { method: 'POST' });
+    const req = request('/gateway/connectors', { method: 'POST' });
     const res = await worker.fetch(req, env(), execCtx());
     assert.equal(res.status, 405);
     assert.equal(res.headers.get('Allow'), 'GET, OPTIONS');
