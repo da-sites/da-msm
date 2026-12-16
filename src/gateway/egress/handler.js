@@ -35,6 +35,9 @@ async function run(env, token, req, deadline, audit) {
   Object.assign(audit, {
     configSite: config.site, version: manifest.version, authProfile: manifest.auth.profile,
   });
+  if (!locations.length && config.site !== site) {
+    await checkConfigWrite(env, token, org, config.site);
+  }
   const matched = isAllowedUrl(req.url, manifest.egressHosts);
   if (!matched) {
     throw denied('egress-denied', `${req.url.host} is not an egress host of ${connector.id}`);

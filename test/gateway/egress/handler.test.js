@@ -452,6 +452,39 @@ describe('POST /gateway/egress', () => {
       assert.equal(res.body.error, 'forbidden-config');
     });
 
+    function pointerSetup(baseActions) {
+      const path = '/.da/loc/config/translation.json';
+      ping('s', 'base');
+      writable(path);
+      nock(ADMIN_ORIGIN).head(`/source/o/base${path}`)
+        .reply(200, '', { 'x-da-actions': `/o/base${path}=${baseActions}` });
+      source('s', 'translation.json', 200, sheet({ use: [{ site: 'base' }] }));
+      source('base', 'translation.json', 200, TRANSLATION);
+      manifest();
+    }
+
+    it('denies a config-scope call through a pointer without write on the pointed-at config', async () => {
+      pointerSetup('read');
+      const vendor = nock(VENDOR).post('/v1/jobs').reply(200, 'ok');
+      const kv = fakeKv({ 'cred:cred_a': { ...RECORD, site: 'base' } });
+      const get = sinon.spy(kv, 'get');
+      const res = await egress({ ...BODY, scope: { org: 'o', site: 's', locations: [] } }, { kv });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'forbidden-config');
+      assert.match(res.body.message, /o\/base/);
+      assert.equal(vendor.isDone(), false);
+      assert.equal(get.called, false);
+    });
+
+    it('forwards a config-scope call through a pointer with write on both configs', async () => {
+      pointerSetup('read,write');
+      nock(VENDOR).matchHeader('x-api-key', 'secret-key').post('/v1/jobs').reply(200, 'ok');
+      const kv = fakeKv({ 'cred:cred_a': { ...RECORD, site: 'base' } });
+      const res = await egress({ ...BODY, scope: { org: 'o', site: 's', locations: [] } }, { kv });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.status, 200);
+    });
+
     it('runs the connector and host checks on a config-scope call', async () => {
       ping('s');
       writable('/.da/loc/config/translation.json');
