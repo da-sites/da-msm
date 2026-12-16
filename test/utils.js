@@ -12,6 +12,7 @@
 import nock from 'nock';
 import { clearHelixCache } from '../src/gateway/shared/backend.js';
 import { MANIFESTS } from '../src/gateway/manifests/index.js';
+import { clearTokenCache } from '../src/gateway/egress/auth/token-cache.js';
 import { clearConfigCache } from '../src/inheritance/config.js';
 import { createContext } from '../src/support/context.js';
 
@@ -55,6 +56,7 @@ export function setup() {
   nock.disableNetConnect();
   clearConfigCache();
   clearHelixCache();
+  clearTokenCache();
 }
 
 /**
@@ -82,6 +84,7 @@ export function teardown() {
   nock.enableNetConnect();
   clearConfigCache();
   clearHelixCache();
+  clearTokenCache();
   if (originalCaches) {
     Object.defineProperty(globalThis, 'caches', originalCaches);
   } else {

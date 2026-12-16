@@ -11,8 +11,9 @@
  */
 import { isName } from '../shared/config.js';
 import { GatewayError } from '../shared/response.js';
+import { readLimited } from '../shared/streams.js';
 import {
-  MAX_BODY, MAX_DEADLINE_MS, MAX_ENVELOPE, readLimited, tooLarge,
+  MAX_BODY, MAX_DEADLINE_MS, MAX_ENVELOPE, tooLarge,
 } from './limits.js';
 
 const MAX_LOCATIONS = 50;
@@ -49,7 +50,7 @@ export async function readBody(request) {
   if (Number(request.headers.get('Content-Length')) > MAX_ENVELOPE) {
     throw tooLarge('request');
   }
-  const bytes = await readLimited(request.body, MAX_ENVELOPE, 'request');
+  const bytes = await readLimited(request.body, MAX_ENVELOPE, () => tooLarge('request'));
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {

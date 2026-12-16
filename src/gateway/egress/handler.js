@@ -12,7 +12,7 @@
 import { bearerToken } from '../shared/auth.js';
 import { checkConfigWrite } from '../shared/config.js';
 import { gatewayRoute, json } from '../shared/response.js';
-import { authHeaders } from './auth/index.js';
+import { authorize } from './auth/index.js';
 import { resolveCredentials } from './auth/credentials.js';
 import { checkHeaders, forward, outgoingHeaders } from './forward.js';
 import { isAllowedUrl } from './hosts.js';
@@ -45,9 +45,12 @@ async function run(env, token, req, deadline, audit) {
   }
   Object.assign(audit, { vendorHost: matched });
   checkHeaders(req.headers, manifest.egressHeaders);
-  const values = await resolveCredentials(env, org, config, connector.id, manifest);
-  const headers = outgoingHeaders(req.headers, authHeaders(manifest.auth, values));
-  return forward(req, headers, deadline);
+  const { values, ids } = await resolveCredentials(env, org, config, connector.id, manifest);
+  const key = [org, config.site, connector.id, ...ids].join('/');
+  const auth = await authorize(manifest, values, key, deadline);
+  const headers = outgoingHeaders(req.headers, auth.headers);
+  const result = await forward(req, headers, deadline, auth.renew);
+  return result ?? forward(req, outgoingHeaders(req.headers, await auth.renew()), deadline);
 }
 
 async function egress({ env }, { request, audit }) {

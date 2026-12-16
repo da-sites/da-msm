@@ -392,7 +392,8 @@ src/
   gateway/            translation gateway under /gateway: index.js exports the route handlers,
                       connectors/, credentials/, and egress/ routes (egress/auth/ holds the
                       auth profiles); shared/ CORS, JSON error shape,
-                      caller auth, backend reads and write check, translation config, manifests
+                      caller auth, backend reads and write check, translation config, manifests,
+                      bounded stream reads
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
@@ -451,8 +452,8 @@ manifest's `egressHosts`. Only `Accept`, `Accept-Language`, `Content-Type`, `If-
 `If-None-Match`, and `If-Modified-Since` are forwarded as request headers; any other header in the
 call fails with `400 header-not-allowed`, unless the manifest lists it in `egressHeaders`
 (names such as `Authorization`, `Cookie`, `User-Agent`, `X-Forwarded-*`, and `CF-*` are never
-allowed). It then adds the credentials with the manifest's auth profile (only
-`api-key-header` so far) and forwards the call. The gateway does not follow redirects: a `3xx` goes
+allowed). It then adds the credentials with the manifest's auth profile (`api-key-header` or
+`token-exchange`) and forwards the call. The gateway does not follow redirects: a `3xx` goes
 back to the connector, which can send a new egress call to the `Location`. Locations whose first segment is reserved (`.da`)
 are rejected. Single-label and reserved
 host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain
@@ -465,6 +466,15 @@ an author edits the translation config. It needs write on the site's
 the site's config points at another site with `use`, the call also needs write on that site's
 `translation.json`, because the credentials come from there. The connector, host, and credential
 checks still run.
+
+The `token-exchange` profile signs in with the manifest's `tokenRequest` at `tokenUrl`, reads the
+token with the `tokenResponse` pointers, and sends it as `Authorization: Bearer`. Both `tokenUrl`
+and `refresh.url` must be egress hosts. Tokens are kept in isolate memory per org, config site,
+connector, and credential ids, until 60 seconds before they expire. A token without `expiresIn` is
+used for one call only. An expired token is refreshed with `refresh` when the manifest sets it, and
+parallel calls share one sign-in. When the vendor returns `401` for a cached token, the gateway signs
+in again and retries the call once. A `4xx` from `tokenUrl` returns `409 vendor-sign-in-required`.
+Other sign-in failures return `502 auth-failed`.
 
 Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
 fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,

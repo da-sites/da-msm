@@ -16,6 +16,7 @@ import { GatewayError } from '../../shared/response.js';
 export async function resolveCredentials(env, org, config, connector, manifest) {
   const credentialRows = rows(config.sheet, 'credentials');
   const values = {};
+  const ids = [];
   await Promise.all((manifest.auth?.credentials ?? []).map(async ({ name, required }) => {
     const id = credentialRows
       .find((row) => row.connector === connector && row.field === name)?.id?.trim();
@@ -31,6 +32,7 @@ export async function resolveCredentials(env, org, config, connector, manifest) 
       throw new GatewayError(409, 'secret-invalid', `credential ${name} of ${connector} is not valid`);
     }
     values[name] = record.value;
+    ids.push(`${name}=${id}`);
   }));
-  return values;
+  return { values, ids: ids.sort() };
 }

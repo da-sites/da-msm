@@ -11,18 +11,25 @@
  */
 import { GatewayError } from '../../shared/response.js';
 import apiKeyHeader from './api-key-header.js';
+import tokenExchange from './token-exchange.js';
 
 const profiles = {
   'api-key-header': apiKeyHeader,
+  'token-exchange': tokenExchange,
 };
 
-export function authHeaders(auth, values) {
-  if (!Object.hasOwn(profiles, auth?.profile ?? '')) {
-    throw new GatewayError(501, 'auth-profile-unsupported', `auth profile ${auth?.profile} is not supported`);
+/**
+ * Returns the auth headers for a call, and a `renew` function when the vendor may reject a
+ * cached token with a 401.
+ */
+export async function authorize(manifest, values, key, deadline) {
+  const profile = manifest.auth?.profile;
+  if (!Object.hasOwn(profiles, profile ?? '')) {
+    throw new GatewayError(501, 'auth-profile-unsupported', `auth profile ${profile} is not supported`);
   }
-  const headers = profiles[auth.profile](auth, values);
-  if (Object.values(headers).some((value) => typeof value !== 'string' || !value)) {
+  const auth = await profiles[profile](manifest, values, key, deadline);
+  if (Object.values(auth.headers).some((value) => typeof value !== 'string' || !value)) {
     throw new GatewayError(409, 'secret-missing', 'a credential the auth profile needs is not set');
   }
-  return headers;
+  return auth;
 }
