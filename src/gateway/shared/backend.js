@@ -11,6 +11,8 @@
  */
 import { GatewayError } from './response.js';
 
+const DETECTION_TTL_MS = 60 * 60 * 1000;
+
 const helix6 = new Map();
 
 function backendError(message) {
@@ -35,12 +37,14 @@ async function detectHelix6(env, org, site) {
 
 export function isHelix6(env, org, site) {
   const key = `${org}/${site}`;
-  if (!helix6.has(key)) {
-    const detection = detectHelix6(env, org, site);
-    helix6.set(key, detection);
-    detection.catch(() => helix6.delete(key));
+  const cached = helix6.get(key);
+  if (cached && Date.now() < cached.expires) {
+    return cached.detection;
   }
-  return helix6.get(key);
+  const detection = detectHelix6(env, org, site);
+  helix6.set(key, { detection, expires: Date.now() + DETECTION_TTL_MS });
+  detection.catch(() => helix6.delete(key));
+  return detection;
 }
 
 export function clearHelixCache() {

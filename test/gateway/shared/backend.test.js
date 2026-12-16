@@ -11,6 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
+import sinon from 'sinon';
 import { canWrite } from '../../../src/gateway/shared/backend.js';
 import {
   ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, AEM_API_ORIGIN, env, setup, teardown,
@@ -124,6 +125,25 @@ describe('gateway backend', () => {
       ping('o', 's', false);
       daHead('o', 's', 200, 'write');
       assert.equal(await canWrite(env(), 'tok', 'o', 's', PATH), true);
+    });
+
+    it('is detected again after one hour', async () => {
+      const clock = sinon.useFakeTimers({ now: 1000, toFake: ['Date'] });
+      try {
+        ping('o', 's', false);
+        daHead('o', 's', 200, 'write');
+        daHead('o', 's', 200, 'write');
+        await canWrite(env(), 'tok', 'o', 's', PATH);
+        clock.tick(60 * 60 * 1000 - 1);
+        await canWrite(env(), 'tok', 'o', 's', PATH);
+        ping('o', 's', true);
+        aemStatus('o', 's', 200, { preview: { permissions: ['write'] } });
+        clock.tick(1);
+        assert.equal(await canWrite(env(), 'tok', 'o', 's', PATH), true);
+        assert.ok(nock.isDone());
+      } finally {
+        clock.restore();
+      }
     });
   });
 });
