@@ -15,12 +15,13 @@ import sinon from 'sinon';
 import { main } from '../../../src/index.js';
 import { createContext } from '../../../src/support/context.js';
 import {
-  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
+  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, bundleManifest, env, execCtx, fakeKv, setup, teardown,
 } from '../../utils.js';
 
 const VENDOR = 'https://api.sample.example.com';
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
 const MANIFEST = {
+  version: '1.0.0',
   integrity: 'sha384-abc',
   egressHosts: ['api.sample.example.com', '*.cdn.sample.example.com'],
   auth: {
@@ -64,9 +65,7 @@ function source(site, path, status, body) {
 }
 
 function manifest(body = MANIFEST) {
-  nock('https://cdn.jsdelivr.net')
-    .get('/npm/@adobe/aem-translation-connector-sample@1.0.0/dist/connector.json')
-    .reply(200, body);
+  bundleManifest('sample', body);
 }
 
 function allChecks({ translation = TRANSLATION, paths = ['/fr'] } = {}) {
@@ -199,7 +198,10 @@ describe('POST /gateway/egress', () => {
   it('fails when the deadline passes during the checks', async () => {
     allChecks();
     const now = Date.now();
-    sinon.stub(Date, 'now').onFirstCall().returns(now).returns(now + 31000);
+    // the gateway route and the egress handler each read the clock once at the start
+    sinon.stub(Date, 'now').onCall(0).returns(now).onCall(1)
+      .returns(now)
+      .returns(now + 31000);
     const res = await egress(BODY);
     assert.equal(res.status, 504);
     assert.equal(res.body.error, 'vendor-timeout');
