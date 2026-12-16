@@ -33,6 +33,9 @@ async function download(url, label) {
 }
 
 function isLocalFolder(value) {
+  if (typeof value !== 'string' || !value.endsWith('/')) {
+    return false;
+  }
   let url;
   try {
     url = new URL(value);
@@ -68,7 +71,7 @@ export async function getManifest(env, id) {
     if (!allowsUrls(env) || !isLocalFolder(entry.url)) {
       throw new GatewayError(502, 'backend-error', `${id} has a url entry, which only local mode allows`);
     }
-    return download(`${entry.url}connector.json`, `${id} at ${entry.url}`);
+    return download(new URL('connector.json', entry.url).href, `${id} at ${entry.url}`);
   }
   const { version, integrity } = entry;
   const manifest = Object.hasOwn(MANIFESTS, `${id}@${version}`) ? MANIFESTS[`${id}@${version}`] : null;

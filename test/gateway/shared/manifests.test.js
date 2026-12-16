@@ -109,7 +109,10 @@ describe('gateway manifests', () => {
     it('rejects a url that is not a loopback folder', async () => {
       const urls = [
         'https://cdn.example.com/', 'http://localhost:3000/dist', 'file:///tmp/', 'not a url', 42,
+        'http://localhost', 'http://127.0.0.1', 'http://evil.com@localhost', ' http://localhost/\t', 'http://localhost:3000/ ', 'not a url/',
       ];
+      ['http://localhostconnector.json', 'http://127.0.0.1connector.json', 'http://localhost:3000', 'http://localhost']
+        .forEach((origin) => nock(origin).persist().get(/.*/).reply(200, LOCAL_MANIFEST));
       await Promise.all(urls.map((url) => assert.rejects(
         getManifest(allowed({ smartling: { version: '2.0.0', url } }), 'smartling'),
         { status: 502, code: 'backend-error' },

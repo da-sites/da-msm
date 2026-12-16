@@ -502,7 +502,7 @@ npm test
 curl "http://localhost:8787/acme/us-site/content/test"
 ```
 
-`npm run dev` runs `cf dev --mode dev`. Dev mode uses the production DA origins, a local `CREDENTIALS` KV, and the worker name `da-msm-dev`.
+`npm run dev` runs `cf dev --mode dev`. Dev mode uses the production DA origins, a local `CREDENTIALS` KV, and the worker name `da-msm-dev`. Dev mode is local only: `cloudflare.config.ts` throws for `cf deploy --mode dev` and `cf previews deploy --mode dev`, so no remote KV or public worker is created.
 
 #### Unpublished connectors
 

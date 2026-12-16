@@ -43,21 +43,30 @@ function connectors(ctx) {
     : previewConnectors;
 }
 
-export default defineConfig((ctx) => ({
-  worker: {
-    ...worker,
-    name: ctx.mode === 'dev' ? 'da-msm-dev' : 'da-msm',
-    env: {
-      CONTENT_ORIGIN: bindings.text('https://content.da.live'),
-      ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
-      AEM_ADMIN_ORIGIN: bindings.text('https://admin.hlx.page'),
-      AEM_API_ORIGIN: bindings.text('https://api.aem.live'),
-      CREDENTIALS: ctx.isPreview ? bindings.kv({ id: PREVIEW_CREDENTIALS }) : bindings.kv(),
-      MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
-      RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
-      MAX_INHERITANCE_DEPTH: bindings.text('6'),
-      CONNECTORS: bindings.json(connectors(ctx)),
-      ALLOW_CONNECTOR_URLS: ctx.mode === 'dev' && bindings.text('true'),
+function assertLocalOnly(ctx) {
+  if (ctx.mode === 'dev' && (ctx.isPreview || process.argv[2] !== 'dev')) {
+    throw new Error('dev mode is local only; use npm run dev');
+  }
+}
+
+export default defineConfig((ctx) => {
+  assertLocalOnly(ctx);
+  return {
+    worker: {
+      ...worker,
+      name: ctx.mode === 'dev' ? 'da-msm-dev' : 'da-msm',
+      env: {
+        CONTENT_ORIGIN: bindings.text('https://content.da.live'),
+        ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
+        AEM_ADMIN_ORIGIN: bindings.text('https://admin.hlx.page'),
+        AEM_API_ORIGIN: bindings.text('https://api.aem.live'),
+        CREDENTIALS: ctx.isPreview ? bindings.kv({ id: PREVIEW_CREDENTIALS }) : bindings.kv(),
+        MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
+        RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
+        MAX_INHERITANCE_DEPTH: bindings.text('6'),
+        CONNECTORS: bindings.json(connectors(ctx)),
+        ALLOW_CONNECTOR_URLS: ctx.mode === 'dev' && bindings.text('true'),
+      },
     },
-  },
-}));
+  };
+});
