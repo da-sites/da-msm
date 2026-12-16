@@ -518,9 +518,9 @@ The gateway then loads `${url}connector.json` on every call, with no integrity c
 
 To test an unpublished connector end to end:
 
-1. In adobe/aem-translation-connectors, run `npm install`, then `npm run dev`. It rebuilds each connector on change, serves it at `http://127.0.0.1:7431/<id>/`, and prints a `connectors.dev.json` to copy.
+1. In adobe/aem-translation-connectors, run `npm install`, then `npm run dev -w packages/sdk` from the root. It rebuilds each connector on change, serves it at `http://127.0.0.1:7431/<id>/`, and prints a `connectors.dev.json` to copy. `npm run dev -w packages/sdk -- <id>` serves only that connector.
 2. Here, save that output as `connectors.dev.json` and run `npm run dev`.
-3. Open the translation tester on da.live, set the gateway to `http://localhost:8787/gateway`, and run the test.
+3. Open the [translation tester](https://da.live/app/adobe-rnd/aem-apps/tools/apps/translation-tester/translation-tester?ref=translation-tester-app) on da.live, choose Gateway **Dev** (`http://localhost:8787/gateway`), store the connector's credentials, and press **Run**. Chrome blocks the da.live app from reaching localhost; see [Chrome blocks localhost](https://github.com/adobe-rnd/aem-apps/tree/translation-tester-app/tools/apps/translation-tester#chrome-blocks-localhost) for the workarounds.
 
 Any static server with CORS works too, for example `npx serve --cors -l 7431 connectors/smartling/dist` with the url `http://127.0.0.1:7431/`.
 
