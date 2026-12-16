@@ -43,6 +43,21 @@ describe('GET /gateway/connectors', () => {
     assert.deepEqual(await res.json(), { connectors: {} });
   });
 
+  it('returns url entries only when ALLOW_CONNECTOR_URLS is on', async () => {
+    const connectors = {
+      ...CONNECTORS,
+      smartling: { version: '2.0.0', url: 'http://localhost:3000/' },
+    };
+    const off = await worker.fetch(request('/gateway/connectors'), env({ CONNECTORS: connectors }), execCtx());
+    assert.deepEqual(await off.json(), { connectors: CONNECTORS });
+    const on = await worker.fetch(
+      request('/gateway/connectors'),
+      env({ CONNECTORS: connectors, ALLOW_CONNECTOR_URLS: 'true' }),
+      execCtx(),
+    );
+    assert.deepEqual(await on.json(), { connectors });
+  });
+
   it('answers a CORS preflight', async () => {
     const req = request('/gateway/connectors', { method: 'OPTIONS' });
     const res = await worker.fetch(req, env(), execCtx());

@@ -11,16 +11,20 @@
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import nock from 'nock';
 import { getManifest } from '../../../src/gateway/shared/manifests.js';
 import { MANIFESTS } from '../../../src/gateway/manifests/index.js';
 import config from '../../../cloudflare.config.ts';
-import { env } from '../../utils.js';
+import { env, setup, teardown } from '../../utils.js';
 
 const INTEGRITY = 'sha384-YkSnem/1c66adKoI2Wmbsa/JIslfmt9PvWc3+HfeG+fZU1dRPKmRnHTJUa0arNHx';
 const CONNECTORS = { sample: { version: '1.0.0', integrity: INTEGRITY } };
 const DIR = new URL('../../../src/gateway/manifests/', import.meta.url);
 
 describe('gateway manifests', () => {
+  beforeEach(setup);
+  afterEach(teardown);
+
   it('returns null for a connector not in the allow list', async () => {
     assert.equal(await getManifest(env({ CONNECTORS }), 'other'), null);
     assert.equal(await getManifest(env({ CONNECTORS }), 'toString'), null);
@@ -75,4 +79,54 @@ describe('gateway manifests', () => {
       }
     });
   }
+
+  describe('url entries', () => {
+    const LOCAL = { smartling: { version: '2.0.0', url: 'http://localhost:3000/' } };
+    const LOCAL_MANIFEST = { id: 'smartling', version: '2.0.0', integrity: 'sha384-any' };
+    const allowed = (connectors = LOCAL) => env({ CONNECTORS: connectors, ALLOW_CONNECTOR_URLS: 'true' });
+    const local = () => nock('http://localhost:3000').get('/connector.json');
+
+    it('loads connector.json from the url without an integrity check', async () => {
+      local().reply(200, LOCAL_MANIFEST);
+      assert.deepEqual(await getManifest(allowed(), 'smartling'), LOCAL_MANIFEST);
+    });
+
+    it('loads the manifest again on every call', async () => {
+      local().reply(200, LOCAL_MANIFEST);
+      local().reply(200, { ...LOCAL_MANIFEST, egressHosts: ['api.example.com'] });
+      await getManifest(allowed(), 'smartling');
+      assert.deepEqual((await getManifest(allowed(), 'smartling')).egressHosts, ['api.example.com']);
+    });
+
+    it('rejects a url entry when ALLOW_CONNECTOR_URLS is off', async () => {
+      await assert.rejects(getManifest(env({ CONNECTORS: LOCAL }), 'smartling'), { status: 502, code: 'backend-error' });
+      await assert.rejects(
+        getManifest(env({ CONNECTORS: LOCAL, ALLOW_CONNECTOR_URLS: 'yes' }), 'smartling'),
+        { status: 502, code: 'backend-error' },
+      );
+    });
+
+    it('rejects a url that is not a loopback folder', async () => {
+      const urls = [
+        'https://cdn.example.com/', 'http://localhost:3000/dist', 'file:///tmp/', 'not a url', 42,
+      ];
+      await Promise.all(urls.map((url) => assert.rejects(
+        getManifest(allowed({ smartling: { version: '2.0.0', url } }), 'smartling'),
+        { status: 502, code: 'backend-error' },
+      )));
+    });
+
+    it('accepts 127.0.0.1 and [::1]', async () => {
+      nock('http://127.0.0.1:3000').get('/dist/connector.json').reply(200, LOCAL_MANIFEST);
+      nock('http://[::1]:3000').get('/connector.json').reply(200, LOCAL_MANIFEST);
+      const at = (url) => allowed({ smartling: { version: '2.0.0', url } });
+      assert.deepEqual(await getManifest(at('http://127.0.0.1:3000/dist/'), 'smartling'), LOCAL_MANIFEST);
+      assert.deepEqual(await getManifest(at('http://[::1]:3000/'), 'smartling'), LOCAL_MANIFEST);
+    });
+
+    it('fails with backend-error when the local server is down', async () => {
+      local().replyWithError('ECONNREFUSED');
+      await assert.rejects(getManifest(allowed(), 'smartling'), { status: 502, code: 'backend-error' });
+    });
+  });
 });

@@ -9,11 +9,12 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { listConnectors } from '../shared/manifests.js';
 import { gatewayRoute, json } from '../shared/response.js';
 
 export default gatewayRoute({
   GET: ({ env }) => json(
-    { connectors: env.CONNECTORS ?? {} },
+    { connectors: listConnectors(env) },
     200,
     { 'Cache-Control': 'public, max-age=300' },
   ),
