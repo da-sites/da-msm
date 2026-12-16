@@ -42,8 +42,8 @@ jobs:
         run: npm ci
       - name: Branch Deployment
         run: npx cf deploy --dry-run
-      - name: Branch Deployment (Stage)
-        run: npx cf deploy --dry-run --mode stage
+      - name: Preview Deployment
+        run: npx cf previews deploy --dry-run
       - name: Semantic Release (Dry Run)
         run: npm run semantic-release-dry
         env:

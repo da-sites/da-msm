@@ -22,41 +22,24 @@ const worker = {
   },
 };
 
-export default defineConfig((ctx) => {
-  switch (ctx.mode) {
-    case 'stage': {
-      return {
-        worker: {
-          ...worker,
-          name: 'da-msm-stage',
-          env: {
-            CONTENT_ORIGIN: bindings.text('https://stage-content.da.live'),
-            ADMIN_ORIGIN: bindings.text('https://stage-admin.da.live'),
-            CONNECTORS: bindings.json({
-              sample: {
-                version: '1.0.0',
-                integrity: 'sha384-YkSnem/1c66adKoI2Wmbsa/JIslfmt9PvWc3+HfeG+fZU1dRPKmRnHTJUa0arNHx',
-              },
-            }),
-          },
-        },
-      };
-    }
-    default: {
-      return {
-        worker: {
-          ...worker,
-          name: 'da-msm',
-          env: {
-            CONTENT_ORIGIN: bindings.text('https://content.da.live'),
-            ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
-            MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
-            RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
-            MAX_INHERITANCE_DEPTH: bindings.text('6'),
-            CONNECTORS: bindings.json({}),
-          },
-        },
-      };
-    }
-  }
-});
+const previewConnectors = {
+  sample: {
+    version: '1.0.0',
+    integrity: 'sha384-YkSnem/1c66adKoI2Wmbsa/JIslfmt9PvWc3+HfeG+fZU1dRPKmRnHTJUa0arNHx',
+  },
+};
+
+export default defineConfig((ctx) => ({
+  worker: {
+    ...worker,
+    name: 'da-msm',
+    env: {
+      CONTENT_ORIGIN: bindings.text('https://content.da.live'),
+      ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
+      MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
+      RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
+      MAX_INHERITANCE_DEPTH: bindings.text('6'),
+      CONNECTORS: bindings.json(ctx.isPreview ? previewConnectors : {}),
+    },
+  },
+}));
