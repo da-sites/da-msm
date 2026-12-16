@@ -127,6 +127,11 @@ describe('gateway manifests', () => {
       assert.deepEqual(await getManifest(at('http://[::1]:3000/'), 'smartling'), LOCAL_MANIFEST);
     });
 
+    it('fails with backend-error when the local server has no connector.json', async () => {
+      local().reply(404);
+      await assert.rejects(getManifest(allowed(), 'smartling'), { status: 502, code: 'backend-error' });
+    });
+
     it('fails with backend-error when the local server is down', async () => {
       local().replyWithError('ECONNREFUSED');
       await assert.rejects(getManifest(allowed(), 'smartling'), { status: 502, code: 'backend-error' });
