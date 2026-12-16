@@ -14,11 +14,12 @@ import nock from 'nock';
 import worker from '../../../src/index.js';
 import { TRANSLATION_CONFIG } from '../../../src/gateway/shared/config.js';
 import {
-  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
+  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, bundleManifest, env, execCtx, fakeKv, setup, teardown,
 } from '../../utils.js';
 
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
 const MANIFEST = {
+  version: '1.0.0',
   integrity: 'sha384-abc',
   auth: { profile: 'basic', credentials: [{ name: 'apiKey', required: true }, { name: 'region' }] },
 };
@@ -29,9 +30,7 @@ function config(status, body) {
 }
 
 function manifest() {
-  nock('https://cdn.jsdelivr.net')
-    .get('/npm/@adobe/aem-translation-connector-sample@1.0.0/dist/connector.json')
-    .reply(200, MANIFEST);
+  bundleManifest('sample', MANIFEST);
 }
 
 function sheet(tables) {
