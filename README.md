@@ -510,7 +510,7 @@ In dev mode, `CONNECTORS` comes from `connectors.dev.json` (gitignored). Without
 
 ```json
 {
-  "smartling": { "version": "1.0.0", "url": "http://localhost:7431/smartling/" }
+  "smartling": { "version": "1.0.0", "url": "http://127.0.0.1:7431/smartling/" }
 }
 ```
 
@@ -518,11 +518,11 @@ The gateway then loads `${url}connector.json` on every call, with no integrity c
 
 To test an unpublished connector end to end:
 
-1. In adobe/aem-translation-connectors, run `npm run dev`. It rebuilds each connector on change, serves it at `http://localhost:7431/<id>/`, and prints a `connectors.dev.json` to copy.
+1. In adobe/aem-translation-connectors, run `npm install`, then `npm run dev`. It rebuilds each connector on change, serves it at `http://127.0.0.1:7431/<id>/`, and prints a `connectors.dev.json` to copy.
 2. Here, save that output as `connectors.dev.json` and run `npm run dev`.
 3. Open the translation tester on da.live, set the gateway to `http://localhost:8787/gateway`, and run the test.
 
-Any static server with CORS works too, for example `npx serve --cors -l 7431 connectors/smartling/dist` with the url `http://localhost:7431/`.
+Any static server with CORS works too, for example `npx serve --cors -l 7431 connectors/smartling/dist` with the url `http://127.0.0.1:7431/`.
 
 Only dev mode sets `ALLOW_CONNECTOR_URLS=true`. Without it, the gateway hides `url` entries and rejects them with `502 backend-error`. The `url` must be a folder on `localhost`, `127.0.0.1`, or `[::1]` and end with `/`.
 
