@@ -9,10 +9,10 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { bearerToken } from './auth.js';
-import { isName, readTranslationConfig, rows } from './config.js';
-import { getManifest } from './manifests.js';
-import { GatewayError, gatewayRoute, json } from './response.js';
+import { bearerToken } from '../shared/auth.js';
+import { isName, readTranslationConfig, rows } from '../shared/config.js';
+import { getManifest } from '../shared/manifests.js';
+import { GatewayError, gatewayRoute, json } from '../shared/response.js';
 
 async function fieldStatus(env, org, site, connector, field, id) {
   if (!id) {

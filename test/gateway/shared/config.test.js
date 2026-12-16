@@ -11,13 +11,13 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
-import { readSource } from '../../src/gateway/backend.js';
+import { readSource } from '../../../src/gateway/shared/backend.js';
 import {
   isName, readEffectiveConfig, readTranslationConfig, rows, TRANSLATION_CONFIG,
-} from '../../src/gateway/config.js';
+} from '../../../src/gateway/shared/config.js';
 import {
   ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, AEM_API_ORIGIN, env, setup, teardown,
-} from '../utils.js';
+} from '../../utils.js';
 
 function helix5(...sites) {
   sites.forEach((site) => nock(AEM_ADMIN_ORIGIN).get(`/ping/o/${site}`).reply(200));

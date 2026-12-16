@@ -11,11 +11,11 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
-import worker from '../../src/index.js';
-import { TRANSLATION_CONFIG } from '../../src/gateway/config.js';
+import worker from '../../../src/index.js';
+import { TRANSLATION_CONFIG } from '../../../src/gateway/shared/config.js';
 import {
   ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
-} from '../utils.js';
+} from '../../utils.js';
 
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
 const MANIFEST = {
@@ -39,7 +39,7 @@ function sheet(tables) {
 }
 
 function get(query, kv = fakeKv(), headers = { Authorization: 'Bearer tok' }) {
-  const req = new Request(`https://worker.example/credential-health${query}`, { headers });
+  const req = new Request(`https://worker.example/gateway/credential-health${query}`, { headers });
   return worker.fetch(req, env({ CONNECTORS, CREDENTIALS: kv }), execCtx());
 }
 
@@ -47,7 +47,7 @@ const record = (field, extra = {}) => ({
   org: 'o', site: 's', connector: 'sample', field, value: 'v', ...extra,
 });
 
-describe('GET /credential-health', () => {
+describe('GET /gateway/credential-health', () => {
   beforeEach(setup);
   afterEach(teardown);
 
