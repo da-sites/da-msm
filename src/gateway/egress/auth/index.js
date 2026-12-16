@@ -9,10 +9,11 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { GatewayError } from './response.js';
+import { GatewayError } from '../../shared/response.js';
+import apiKeyHeader from './api-key-header.js';
 
 const profiles = {
-  'api-key-header': (auth, values) => ({ [auth.header]: values[auth.credentials?.[0]?.name] }),
+  'api-key-header': apiKeyHeader,
 };
 
 export function authHeaders(auth, values) {

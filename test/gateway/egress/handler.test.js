@@ -12,11 +12,11 @@
 import assert from 'node:assert/strict';
 import nock from 'nock';
 import sinon from 'sinon';
-import { main } from '../../src/index.js';
-import { createContext } from '../../src/support/context.js';
+import { main } from '../../../src/index.js';
+import { createContext } from '../../../src/support/context.js';
 import {
   ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
-} from '../utils.js';
+} from '../../utils.js';
 
 const VENDOR = 'https://api.sample.example.com';
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
@@ -93,7 +93,7 @@ const BODY = {
 let log;
 
 async function egress(body, { kv = fakeKv({ 'cred:cred_a': RECORD }), headers } = {}) {
-  const req = new Request('https://worker.example/egress', {
+  const req = new Request('https://worker.example/gateway/egress', {
     method: 'POST',
     headers: headers ?? { Authorization: 'Bearer tok' },
     body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -107,7 +107,7 @@ function withRequest(request) {
   return { ...BODY, request: { ...BODY.request, ...request } };
 }
 
-describe('POST /egress', () => {
+describe('POST /gateway/egress', () => {
   beforeEach(() => {
     setup();
     log = { info: sinon.spy(), error: sinon.spy(), warn: sinon.spy() };
@@ -256,7 +256,7 @@ describe('POST /egress', () => {
         controller.enqueue(new TextEncoder().encode('{'));
       },
     });
-    const req = new Request('https://worker.example/egress', {
+    const req = new Request('https://worker.example/gateway/egress', {
       method: 'POST', headers: { Authorization: 'Bearer tok' }, body: stream, duplex: 'half',
     });
     const context = createContext(env({ CONNECTORS, CREDENTIALS: fakeKv() }), execCtx());

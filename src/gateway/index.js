@@ -12,3 +12,4 @@
 export { default as connectors } from './connectors/handler.js';
 export { credential, credentials } from './credentials/handler.js';
 export { default as credentialHealth } from './credentials/health.js';
+export { default as egress } from './egress/handler.js';

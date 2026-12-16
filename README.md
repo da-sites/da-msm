@@ -390,7 +390,8 @@ src/
                       locale placeholders and links
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
   gateway/            translation gateway under /gateway: index.js exports the route handlers,
-                      connectors/ and credentials/ routes; shared/ CORS, JSON error shape,
+                      connectors/, credentials/, and egress/ routes (egress/auth/ holds the
+                      auth profiles); shared/ CORS, JSON error shape,
                       caller auth, backend reads and write check, translation config, manifests
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
@@ -443,7 +444,7 @@ translation config, whether the id is `set`, `not-set`, or `invalid`. It never r
 A site that points at another site's config gets `{ "use": "<site>", "connectors": {} }`.
 Config files are read with the user's token and revalidated with their ETag when the backend sends one.
 
-`POST /egress` is the only path from a connector to its vendor. On every call it checks, in order:
+`POST /gateway/egress` is the only path from a connector to its vendor. On every call it checks, in order:
 write on every `scope.locations` path, that each is a target location in `locations.json`, that the
 effective translation config and `CONNECTORS` both list the connector, and that the URL host is in the
 manifest's `egressHosts`. It then adds the credentials with the manifest's auth profile (only
