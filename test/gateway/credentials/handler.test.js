@@ -11,10 +11,10 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
-import worker from '../../src/index.js';
+import worker from '../../../src/index.js';
 import {
   ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
-} from '../utils.js';
+} from '../../utils.js';
 
 const PATH = '/.da/loc/config/translation.json';
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
@@ -46,7 +46,7 @@ function call(path, init, kv) {
 }
 
 function post(body, kv, headers = {}) {
-  return call('/credentials', {
+  return call('/gateway/credentials', {
     method: 'POST',
     headers,
     body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -66,7 +66,7 @@ async function assertError(res, status, error) {
   assert.equal((await res.json()).error, error);
 }
 
-describe('POST /credentials', () => {
+describe('POST /gateway/credentials', () => {
   beforeEach(setup);
   afterEach(teardown);
 
@@ -145,7 +145,7 @@ describe('POST /credentials', () => {
   });
 
   it('requires a token', async () => {
-    const req = new Request('https://worker.example/credentials', { method: 'POST', body: '{}' });
+    const req = new Request('https://worker.example/gateway/credentials', { method: 'POST', body: '{}' });
     const res = await worker.fetch(req, env({ CONNECTORS, CREDENTIALS: fakeKv() }), execCtx());
     await assertError(res, 401, 'unauthenticated');
   });
@@ -204,16 +204,16 @@ describe('POST /credentials', () => {
   });
 
   it('allows only POST', async () => {
-    const res = await call('/credentials', { method: 'GET' }, fakeKv());
+    const res = await call('/gateway/credentials', { method: 'GET' }, fakeKv());
     await assertError(res, 405, 'method-not-allowed');
   });
 });
 
-describe('DELETE /credentials/{id}', () => {
+describe('DELETE /gateway/credentials/{id}', () => {
   beforeEach(setup);
   afterEach(teardown);
 
-  const del = (id, query, kv) => call(`/credentials/${id}${query}`, { method: 'DELETE' }, kv);
+  const del = (id, query, kv) => call(`/gateway/credentials/${id}${query}`, { method: 'DELETE' }, kv);
 
   it('deletes the record', async () => {
     writable();
@@ -245,6 +245,6 @@ describe('DELETE /credentials/{id}', () => {
   });
 
   it('allows only DELETE', async () => {
-    await assertError(await call('/credentials/cred_a', { method: 'POST' }, fakeKv()), 405, 'method-not-allowed');
+    await assertError(await call('/gateway/credentials/cred_a', { method: 'POST' }, fakeKv()), 405, 'method-not-allowed');
   });
 });

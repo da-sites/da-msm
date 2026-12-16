@@ -390,7 +390,8 @@ src/
                       locale placeholders and links
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
   gateway/            translation gateway under /gateway: index.js exports the route handlers,
-                      connectors/ route, shared/ CORS and JSON error shape
+                      connectors/ and credentials/ routes; shared/ CORS, JSON error shape,
+                      caller auth, backend write check, manifests
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
@@ -413,7 +414,7 @@ rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use o
 It is public and cached for 5 minutes. Browsers load each connector's manifest and entry from
 jsDelivr at that exact version.
 
-`POST /credentials` stores a vendor credential and returns an opaque id. `DELETE /credentials/{id}?org=&site=`
+`POST /gateway/credentials` stores a vendor credential and returns an opaque id. `DELETE /gateway/credentials/{id}?org=&site=`
 deletes one. Both need the user's IMS token and write on the site's `/.da/loc/config/translation.json`.
 The gateway does not verify the token itself: the write check calls DA (Helix 5) or AEM (Helix 6) with
 it, and a backend `401` becomes `401 unauthenticated`. A record replaced with `replaces` expires after

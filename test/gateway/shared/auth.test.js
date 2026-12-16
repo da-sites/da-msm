@@ -10,7 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import assert from 'node:assert/strict';
-import { bearerToken, userId } from '../../src/gateway/auth.js';
+import { bearerToken, userId } from '../../../src/gateway/shared/auth.js';
 
 function jwt(payload) {
   const encode = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

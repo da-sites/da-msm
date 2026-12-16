@@ -11,10 +11,10 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
-import { canWrite } from '../../src/gateway/backend.js';
+import { canWrite } from '../../../src/gateway/shared/backend.js';
 import {
   ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, AEM_API_ORIGIN, env, setup, teardown,
-} from '../utils.js';
+} from '../../utils.js';
 
 const PATH = '/.da/loc/config/translation.json';
 

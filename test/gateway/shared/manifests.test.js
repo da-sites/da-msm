@@ -11,8 +11,8 @@
  */
 import assert from 'node:assert/strict';
 import nock from 'nock';
-import { getManifest } from '../../src/gateway/manifests.js';
-import { env, setup, teardown } from '../utils.js';
+import { getManifest } from '../../../src/gateway/shared/manifests.js';
+import { env, setup, teardown } from '../../utils.js';
 
 const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
 const MANIFEST = {

@@ -10,3 +10,4 @@
  * governing permissions and limitations under the License.
  */
 export { default as connectors } from './connectors/handler.js';
+export { credential, credentials } from './credentials/handler.js';

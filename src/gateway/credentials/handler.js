@@ -9,12 +9,12 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { bearerToken, userId } from './auth.js';
-import { canWrite } from './backend.js';
-import { getManifest } from './manifests.js';
+import { bearerToken, userId } from '../shared/auth.js';
+import { canWrite } from '../shared/backend.js';
+import { getManifest } from '../shared/manifests.js';
 import {
   GatewayError, gatewayRoute, json, noContent,
-} from './response.js';
+} from '../shared/response.js';
 
 const CONFIG_PATH = '/.da/loc/config/translation.json';
 const REPLACED_TTL_SECONDS = 60 * 60;

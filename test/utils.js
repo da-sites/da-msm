@@ -10,8 +10,8 @@
  * governing permissions and limitations under the License.
  */
 import nock from 'nock';
-import { clearHelixCache } from '../src/gateway/backend.js';
-import { clearManifestCache } from '../src/gateway/manifests.js';
+import { clearHelixCache } from '../src/gateway/shared/backend.js';
+import { clearManifestCache } from '../src/gateway/shared/manifests.js';
 import { clearConfigCache } from '../src/inheritance/config.js';
 import { createContext } from '../src/support/context.js';
 

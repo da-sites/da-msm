@@ -12,8 +12,7 @@
 import { Router } from './router/Router.js';
 import contentHandler from './content/handler.js';
 import localizeHandler from './localize/handler.js';
-import { connectors } from './gateway/index.js';
-import { credential, credentials } from './gateway/credentials.js';
+import { connectors, credential, credentials } from './gateway/index.js';
 import { createContext } from './support/context.js';
 import catchAll from './wrappers/catch-all.js';
 
