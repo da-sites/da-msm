@@ -11,6 +11,7 @@
  */
 import nock from 'nock';
 import { clearHelixCache } from '../src/gateway/shared/backend.js';
+import { MANIFESTS } from '../src/gateway/manifests/index.js';
 import { clearConfigCache } from '../src/inheritance/config.js';
 import { createContext } from '../src/support/context.js';
 
@@ -18,6 +19,8 @@ export const ADMIN_ORIGIN = 'https://admin.da.live';
 export const CONTENT_ORIGIN = 'https://content.da.live';
 export const AEM_ADMIN_ORIGIN = 'https://admin.hlx.page';
 export const AEM_API_ORIGIN = 'https://api.aem.live';
+
+const bundled = new Map();
 
 const originalCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
 
@@ -54,7 +57,27 @@ export function setup() {
   clearHelixCache();
 }
 
+/**
+ * Registers a test manifest in the bundled registry; restored or removed again by `teardown()`.
+ */
+export function bundleManifest(id, manifest) {
+  const key = `${id}@${manifest.version}`;
+  if (!bundled.has(key)) {
+    bundled.set(key, MANIFESTS[key]);
+  }
+  MANIFESTS[key] = manifest;
+  return manifest;
+}
+
 export function teardown() {
+  bundled.forEach((original, key) => {
+    if (original === undefined) {
+      delete MANIFESTS[key];
+    } else {
+      MANIFESTS[key] = original;
+    }
+  });
+  bundled.clear();
   nock.cleanAll();
   nock.enableNetConnect();
   clearConfigCache();
