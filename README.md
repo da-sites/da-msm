@@ -450,7 +450,8 @@ effective translation config and `CONNECTORS` both list the connector, and that 
 manifest's `egressHosts`. It then adds the credentials with the manifest's auth profile (only
 `api-key-header` so far) and forwards the call. The gateway does not follow redirects: a `3xx` goes
 back to the connector, which can send a new egress call to the `Location`. Single-label and reserved
-host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed. The
+host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain
+(`*.com`, `*.co.uk`, `*.workers.dev`) are ignored. The
 deadline is at most 30 seconds, and request and response bodies are capped at 10 MB.
 
 ## Development

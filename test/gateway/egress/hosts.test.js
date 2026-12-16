@@ -48,4 +48,27 @@ describe('gateway hosts', () => {
     }
     assert.equal(listed('https://api.sample.example.com/'), true);
   });
+
+  it('ignores wildcards that cover a public suffix or shared hosting domain', () => {
+    for (const [pattern, url] of [
+      ['*', 'https://attacker.com/'],
+      ['*.', 'https://attacker.com/'],
+      ['*.com', 'https://attacker.com/'],
+      ['*.co.uk', 'https://evil.co.uk/'],
+      ['*.com.au', 'https://evil.com.au/'],
+      ['*.amazonaws.com', 'https://x.amazonaws.com/'],
+      ['*.s3.amazonaws.com', 'https://x.s3.amazonaws.com/'],
+      ['*.workers.dev', 'https://x.workers.dev/'],
+      ['*.github.io', 'https://x.github.io/'],
+      ['*.WORKERS.DEV', 'https://x.workers.dev/'],
+    ]) {
+      assert.equal(isAllowedUrl(new URL(url), [pattern]), false, pattern);
+    }
+  });
+
+  it('keeps ordinary wildcards and exact shared-hosting hosts working', () => {
+    assert.equal(isAllowedUrl(new URL('https://api.smartling.com/'), ['*.smartling.com']), true);
+    assert.equal(isAllowedUrl(new URL('https://smartling.com.evil.com/'), ['*.smartling.com']), false);
+    assert.equal(isAllowedUrl(new URL('https://foo.workers.dev/'), ['foo.workers.dev']), true);
+  });
 });

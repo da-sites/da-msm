@@ -384,6 +384,22 @@ describe('POST /gateway/egress', () => {
       assert.equal(res.body.error, 'egress-denied');
     });
 
+    it('ignores a wildcard that covers a public suffix', async () => {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, TRANSLATION);
+      manifest({ ...MANIFEST, egressHosts: ['*.com'] });
+      const kv = fakeKv({ 'cred:cred_a': RECORD });
+      const get = sinon.spy(kv, 'get');
+      const vendor = nock('https://attacker.com').post('/').reply(200);
+      const res = await egress(withRequest({ url: 'https://attacker.com/' }), { kv });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'egress-denied');
+      assert.equal(get.called, false);
+      assert.equal(vendor.isDone(), false);
+    });
+
     it('rejects a missing required credential', async () => {
       allChecks({ translation: sheet({ connectors: [{ id: 'sample' }] }) });
       const res = await egress(BODY);

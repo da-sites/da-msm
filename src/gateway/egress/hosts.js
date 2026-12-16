@@ -14,6 +14,13 @@ const RESERVED_SUFFIXES = [
   'home.arpa', 'arpa', 'onion', 'test', 'invalid', 'example', 'alt',
 ];
 
+const SHARED_HOSTING_SUFFIXES = [
+  'workers.dev', 'pages.dev', 'amazonaws.com', 'cloudfront.net', 'azurewebsites.net',
+  'azureedge.net', 'blob.core.windows.net', 'appspot.com', 'run.app', 'cloudfunctions.net',
+  'firebaseapp.com', 'web.app', 'herokuapp.com', 'vercel.app', 'netlify.app', 'github.io',
+  'githubusercontent.com', 'ngrok.io', 'ngrok-free.app', 'trycloudflare.com',
+];
+
 function isIpLiteral(hostname) {
   return hostname.startsWith('[') || /^\d+(\.\d+){3}$/.test(hostname);
 }
@@ -23,10 +30,17 @@ function isReserved(hostname) {
     || RESERVED_SUFFIXES.some((suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`));
 }
 
+function isBroadWildcard(base) {
+  return base.split('.').length < 2
+    || /^(co|com|net|org|gov|edu|ac|or|ne|go)\.[a-z]{2}$/.test(base)
+    || SHARED_HOSTING_SUFFIXES.some((suffix) => base === suffix || base.endsWith(`.${suffix}`));
+}
+
 function matches(hostname, pattern) {
   const p = String(pattern).toLowerCase();
   if (p.startsWith('*.')) {
-    return hostname.endsWith(p.slice(1)) && hostname.length > p.length - 1;
+    return !isBroadWildcard(p.slice(2))
+      && hostname.endsWith(p.slice(1)) && hostname.length > p.length - 1;
   }
   return hostname === p;
 }
