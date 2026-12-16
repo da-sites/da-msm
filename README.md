@@ -411,8 +411,23 @@ rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use o
 ### Translation gateway
 
 `GET /gateway/connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
-It is public and cached for 5 minutes. Browsers load each connector's manifest and entry from
-jsDelivr at that exact version.
+It is public and cached for 5 minutes. Browsers load each connector's `connector.js` from
+jsDelivr at that exact version and verify it against `integrity`.
+
+The gateway reads each connector's manifest from `src/gateway/manifests/`, never from the network.
+`getManifest` returns the bundled `{id}@{version}.json` only if its `integrity` and `version` match
+the `CONNECTORS` entry, and fails with `502 backend-error` otherwise.
+
+To add or bump a connector:
+
+1. Build it at a pinned commit of `adobe/aem-translation-connectors` (`npm ci`, then `npm run build -w connectors/{id}`).
+2. Copy `connectors/{id}/dist/connector.json` to `src/gateway/manifests/{id}@{version}.json`.
+3. Write `{id}@{version}.source.json` next to it with `repository`, the full `commit` and the `path` of the built file.
+4. Import the manifest in `src/gateway/manifests/index.js`.
+5. Add `{ version, integrity }` to `CONNECTORS` in `cloudflare.config.ts`.
+
+This is temporary. Once the connector packages are published to npm, `src/gateway/manifests/index.js`
+imports the npm packages instead and the vendored files go away.
 
 `POST /gateway/credentials` stores a vendor credential and returns an opaque id. `DELETE /gateway/credentials/{id}?org=&site=`
 deletes one. Both need the user's IMS token and write on the site's `/.da/loc/config/translation.json`.

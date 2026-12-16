@@ -17,10 +17,8 @@ import {
 } from '../../utils.js';
 
 const PATH = '/.da/loc/config/translation.json';
-const CONNECTORS = { sample: { version: '1.0.0', integrity: 'sha384-abc' } };
-const MANIFEST = {
-  integrity: 'sha384-abc',
-  auth: { profile: 'api-key-header', header: 'x-api-key', credentials: [{ name: 'apiKey', required: true }] },
+const CONNECTORS = {
+  sample: { version: '1.0.0', integrity: 'sha384-YkSnem/1c66adKoI2Wmbsa/JIslfmt9PvWc3+HfeG+fZU1dRPKmRnHTJUa0arNHx' },
 };
 const TOKEN = `x.${btoa(JSON.stringify({ user_id: 'u1@AdobeID' }))}.y`;
 
@@ -29,12 +27,6 @@ function writable(actions = 'read,write', status = 200) {
   nock(ADMIN_ORIGIN)
     .head(`/source/o/s${PATH}`)
     .reply(status, '', { 'x-da-actions': `/o/s${PATH}=${actions}` });
-}
-
-function manifest() {
-  nock('https://cdn.jsdelivr.net')
-    .get('/npm/@adobe/aem-translation-connector-sample@1.0.0/dist/connector.json')
-    .reply(200, MANIFEST);
 }
 
 function call(path, init, kv) {
@@ -72,7 +64,6 @@ describe('POST /gateway/credentials', () => {
 
   it('stores the value and returns a new id', async () => {
     writable();
-    manifest();
     const kv = fakeKv();
     const res = await post(BODY, kv);
     assert.equal(res.status, 201);
@@ -96,7 +87,6 @@ describe('POST /gateway/credentials', () => {
   it('issues a new id for an identical value', async () => {
     writable();
     writable();
-    manifest();
     const kv = fakeKv();
     const a = await (await post(BODY, kv)).json();
     const b = await (await post(BODY, kv)).json();
@@ -106,7 +96,6 @@ describe('POST /gateway/credentials', () => {
 
   it('expires the replaced record after one hour', async () => {
     writable();
-    manifest();
     const kv = fakeKv({ 'cred:cred_old': RECORD });
     const res = await post({ ...BODY, replaces: 'cred_old' }, kv);
     assert.equal(res.status, 201);
@@ -120,7 +109,6 @@ describe('POST /gateway/credentials', () => {
 
   it('does not extend a record that already expires', async () => {
     writable();
-    manifest();
     const expiresAt = new Date(Date.now() + 1000).toISOString();
     const kv = fakeKv({ 'cred:cred_old': { ...RECORD, expiresAt } });
     const res = await post({ ...BODY, replaces: 'cred_old' }, kv);
@@ -138,7 +126,6 @@ describe('POST /gateway/credentials', () => {
       ['cred_old', { ...RECORD, field: 'other' }],
     ].map(([key, value]) => fakeKv({ [`cred:${key}`]: value }));
     cases.forEach(() => writable());
-    manifest();
     const responses = await Promise.all(cases.map((kv) => post({ ...BODY, replaces: 'cred_old' }, kv)));
     await Promise.all(responses.map((res) => assertError(res, 400, 'invalid-request')));
     assert.deepEqual(cases.map((kv) => kv.puts.length), [0, 0, 0, 0, 0]);
@@ -186,13 +173,11 @@ describe('POST /gateway/credentials', () => {
 
   it('rejects a field the manifest does not declare', async () => {
     writable();
-    manifest();
     await assertError(await post({ ...BODY, field: 'token' }, fakeKv()), 400, 'invalid-request');
   });
 
   it('turns unexpected errors into a 500 in the gateway error shape', async () => {
     writable();
-    manifest();
     const kv = fakeKv();
     kv.put = async () => {
       throw new Error('kv down');
