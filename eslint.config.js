@@ -19,6 +19,7 @@ export default defineConfig([
     'coverage/*',
     'dist/*',
     '.wrangler/*',
+    '.cloudflare/*',
     '.thinkrail/*',
   ]),
   {

@@ -365,26 +365,35 @@ This means a change to content, redirects, or the MSM config itself may take up 
 
 ## Environments
 
-The worker supports multiple environments via Wrangler, each targeting a different DA content and admin origin.
+The worker supports multiple environments via `cf` modes, each targeting a different DA content and admin origin.
 
 | Environment | Content Origin | Admin Origin | Worker Name |
 |---|---|---|---|
 | Production (default) | `content.da.live` | `admin.da.live` | `da-msm` |
 | Stage | `stage-content.da.live` | `stage-admin.da.live` | `da-msm-stage` |
 
-Configuration in `wrangler.toml`:
+Configuration in `cloudflare.config.ts`, where each environment is a `case` of `ctx.mode`:
 
-```toml
-[vars]
-CONTENT_ORIGIN = "https://content.da.live"
-ADMIN_ORIGIN = "https://admin.da.live"
-
-[env.stage.vars]
-CONTENT_ORIGIN = "https://stage-content.da.live"
-ADMIN_ORIGIN = "https://stage-admin.da.live"
+```ts
+switch (ctx.mode) {
+  case 'stage': {
+    // ...
+    env: {
+      CONTENT_ORIGIN: bindings.text('https://stage-content.da.live'),
+      ADMIN_ORIGIN: bindings.text('https://stage-admin.da.live'),
+    },
+  }
+  default: {
+    // ...
+    env: {
+      CONTENT_ORIGIN: bindings.text('https://content.da.live'),
+      ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
+    },
+  }
+}
 ```
 
-Optional tuning vars (positive integers; invalid or missing values fall back to the defaults shown). Wrangler does not inherit `[vars]` into `[env.stage.vars]`, so set them there explicitly to override stage.
+Optional tuning vars (positive integers; invalid or missing values fall back to the defaults shown). Each mode returns a complete configuration, so set them in the `stage` case explicitly to override stage.
 
 | Var | Default | Meaning |
 |---|---|---|
