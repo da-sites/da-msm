@@ -1,3 +1,16 @@
+# [1.3.0](https://github.com/da-sites/da-msm/compare/v1.2.0...v1.3.0) (2026-12-17)
+
+
+### Features
+
+* **gateway:** add a dev mode for unpublished connectors ([#44](https://github.com/da-sites/da-msm/issues/44)) ([0ccb196](https://github.com/da-sites/da-msm/commit/0ccb196f93d9de642dd50b0aaf147e463054fb47))
+* **gateway:** add GET /gateway/credential-health and the translation config read ([#37](https://github.com/da-sites/da-msm/issues/37)) ([543f115](https://github.com/da-sites/da-msm/commit/543f115c6c5f3c39be90c4e1bfbff9111609cb2b))
+* **gateway:** add POST /gateway/egress with the api-key-header auth profile ([#38](https://github.com/da-sites/da-msm/issues/38)) ([6be5a1a](https://github.com/da-sites/da-msm/commit/6be5a1aba73c21fd048ce83762db42f12ae6e2a9))
+* **gateway:** add the token-exchange auth profile ([#43](https://github.com/da-sites/da-msm/issues/43)) ([b43e64d](https://github.com/da-sites/da-msm/commit/b43e64d92b7c846478255342d21ab5e0a2354366))
+* **gateway:** allow config-scope egress with write on the translation config ([#42](https://github.com/da-sites/da-msm/issues/42)) ([69c12c3](https://github.com/da-sites/da-msm/commit/69c12c3da0feb2e150e0e8b40245e5ff8b7e2b97))
+* **gateway:** serve GET /gateway/connectors from a hand-maintained allow list ([#34](https://github.com/da-sites/da-msm/issues/34)) ([70076a7](https://github.com/da-sites/da-msm/commit/70076a764daf8bda82025ea87ea078a70ead3ead))
+* **gateway:** store vendor credentials with POST and DELETE /gateway/credentials ([#35](https://github.com/da-sites/da-msm/issues/35)) ([ccfd918](https://github.com/da-sites/da-msm/commit/ccfd918921e1cbbff2ba270354a23dc2549fae03))
+
 # [1.2.0](https://github.com/da-sites/da-msm/compare/v1.1.0...v1.2.0) (2026-12-15)
 
 
