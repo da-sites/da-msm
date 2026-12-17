@@ -9,6 +9,8 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { GatewayError } from '../../shared/response.js';
+import { isHostname } from '../../shared/hostnames.js';
 import { fill } from './templates.js';
 import {
   OAUTH_REFRESH_RESPONSE, bearerAuth, checkRefresh, checkSignIn, egressUrl, postToken, readToken,
@@ -29,24 +31,39 @@ function formEncode(value) {
 }
 
 /**
- * Returns the token URL with `{{host}}` replaced by the host name of the egress request URL,
- * and whether it had the placeholder. `{{host}}` is only allowed as the whole host.
+ * Returns the token URL with `{{host}}` replaced by the site's `host` credential. `{{host}}` is
+ * only allowed as the whole host. The egress request URL is never used.
  */
-function resolveTokenUrl(template, requestUrl) {
+function resolveTokenUrl(template, host) {
   if (!template.startsWith(HOST_URL)) {
     if (PLACEHOLDER.test(template)) {
       throw unsupported('oauth-password allows only {{host}} as the host of tokenUrl');
     }
-    return { tokenUrl: template, perHost: false };
+    return template;
   }
   const path = template.slice(HOST_URL.length - 1);
   if (PLACEHOLDER.test(path)) {
     throw unsupported('oauth-password allows only {{host}} as the host of tokenUrl');
   }
-  if (!requestUrl?.hostname) {
-    throw unsupported('oauth-password needs the request URL to fill {{host}}');
+  if (typeof host !== 'string' || !host) {
+    throw new GatewayError(409, 'secret-missing', 'a credential the auth profile needs is not set: host');
   }
-  return { tokenUrl: `https://${requestUrl.hostname}${path}`, perHost: true };
+  if (!isHostname(host)) {
+    throw new GatewayError(409, 'secret-invalid', 'credential host is not a host name');
+  }
+  return `https://${host.toLowerCase()}${path}`;
+}
+
+function tokenUrl(template, host, egressHosts) {
+  const filled = resolveTokenUrl(template, host);
+  if (filled === template) {
+    return egressUrl(filled, egressHosts);
+  }
+  try {
+    return egressUrl(filled, egressHosts);
+  } catch {
+    throw new GatewayError(403, 'egress-denied', 'credential host is not an egress host');
+  }
 }
 
 function post(url, client, form, check, deadline) {
@@ -62,8 +79,8 @@ function post(url, client, form, check, deadline) {
 /**
  * Returns the bearer headers for an `oauth-password` manifest (RFC 6749 §4.3, with
  * `client_secret_basic`). An expired token is refreshed with its refresh token, or signs in
- * again. A `tokenUrl` with `{{host}}` uses the host of the egress request, which is part of the
- * cache key.
+ * again. A `tokenUrl` with `{{host}}` uses the site's `host` credential, whose id is part of
+ * the cache key.
  */
 export default async function oauthPassword(
   { auth, egressHosts },
@@ -71,13 +88,11 @@ export default async function oauthPassword(
   key,
   deadline,
   keepAlive,
-  requestUrl,
 ) {
   if (typeof auth.tokenUrl !== 'string' || !auth.tokenUrl) {
     throw unsupported('oauth-password needs tokenUrl');
   }
-  const { tokenUrl, perHost } = resolveTokenUrl(auth.tokenUrl, requestUrl);
-  const url = egressUrl(tokenUrl, egressHosts);
+  const url = tokenUrl(auth.tokenUrl, values.host, egressHosts);
   const {
     clientId, clientSecret, username, password,
   } = fill(CREDENTIALS, values);
@@ -93,5 +108,5 @@ export default async function oauthPassword(
     return readToken(text, OAUTH_REFRESH_RESPONSE, refreshToken);
   };
   const load = (previous) => refreshOrSignIn(previous, refresh, signIn);
-  return bearerAuth(perHost ? `${key}/host=${url.hostname}` : key, load, deadline, keepAlive);
+  return bearerAuth(key, load, deadline, keepAlive);
 }

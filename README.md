@@ -493,11 +493,14 @@ id and secret (`client_secret_basic`). It reads `access_token`, `expires_in`, an
 and sends the token as `Authorization: Bearer`. An expired token is refreshed at `tokenUrl` with
 `grant_type=refresh_token`; when the refresh fails, it signs in again. Caching, the retry on `401`,
 and the sign-in errors work as for `token-exchange`. When the vendor host differs per customer,
-`tokenUrl` can start with `https://{{host}}/`: the gateway fills in the host name of the egress
-call's URL, and the filled URL must still be an egress host. `{{host}}` is the only placeholder
-allowed in `tokenUrl`, and only as the whole host; anything else returns
-`501 auth-profile-unsupported`. Such a token is cached per host, so it is only sent to the host
-that issued it.
+`tokenUrl` can start with `https://{{host}}/`. The host then comes from the site's `host`
+credential, which the manifest declares and which is set with the other credentials. The gateway
+never uses the host of the egress call for sign-in. The `host` value must be a plain host name,
+such as `gl2.vendor.example.com`, without a scheme, port, or path; the credentials endpoint
+rejects anything else with `400 invalid-request`. At egress, a missing `host` returns
+`409 secret-missing`, an invalid one `409 secret-invalid`, and a host outside `egressHosts`
+`403 egress-denied`. `{{host}}` is the only placeholder allowed in `tokenUrl`, and only as the
+whole host; anything else returns `501 auth-profile-unsupported`.
 
 Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
 fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,

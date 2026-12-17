@@ -17,7 +17,6 @@ import { cachedToken } from '../../../../src/gateway/egress/auth/token-cache.js'
 import { setup, teardown } from '../../../utils.js';
 
 const LOGIN = 'https://login.vendor.example.com';
-const REQUEST_URL = new URL('https://api.vendor.example.com/v1/jobs');
 const MANIFEST = {
   egressHosts: ['api.vendor.example.com', 'login.vendor.example.com'],
   auth: {
@@ -64,9 +63,9 @@ function refresh(refreshToken) {
 }
 
 function get(manifest = MANIFEST, {
-  values = VALUES, key = KEY, deadline = Date.now() + 5000, url = REQUEST_URL,
+  values = VALUES, key = KEY, deadline = Date.now() + 5000,
 } = {}) {
-  return oauthPassword(manifest, values, key, deadline, undefined, url);
+  return oauthPassword(manifest, values, key, deadline, undefined);
 }
 
 async function rejects(promise, status, code) {
@@ -205,53 +204,102 @@ describe('oauth-password', () => {
   });
 
   describe('{{host}} in tokenUrl', () => {
-    const HOSTS = { ...MANIFEST, egressHosts: ['*.transperfect.com'] };
-    const MANIFEST_HOST = { ...HOSTS, auth: { ...MANIFEST.auth, tokenUrl: 'https://{{host}}/oauth/token' } };
+    const MANIFEST_HOST = {
+      ...MANIFEST,
+      egressHosts: ['*.transperfect.com'],
+      auth: {
+        ...MANIFEST.auth,
+        tokenUrl: 'https://{{host}}/oauth/token',
+        credentials: [...MANIFEST.auth.credentials, { name: 'host', required: true }],
+      },
+    };
     const GL2 = 'https://gl2.transperfect.com';
-    const GL3 = 'https://gl3.transperfect.com';
+    const HOST_KEY = `${KEY}/host=cred_h`;
 
-    function at(origin, opts = {}) {
-      return get(MANIFEST_HOST, { url: new URL(`${origin}/rest/v0/projects`), ...opts });
+    function at(host, opts = {}) {
+      return get(MANIFEST_HOST, { values: { ...VALUES, host }, key: HOST_KEY, ...opts });
     }
 
-    it('fills the host name of the request URL', async () => {
+    it('fills the host credential and caches under the credential key', async () => {
       const scope = signIn('t1', {}, GL2);
-      assert.deepEqual((await at(GL2)).headers, { Authorization: 'Bearer t1' });
+      assert.deepEqual((await at('gl2.transperfect.com')).headers, { Authorization: 'Bearer t1' });
       assert.ok(scope.isDone());
-      assert.ok(cachedToken(`${KEY}/host=gl2.transperfect.com`));
-      assert.equal(cachedToken(KEY), null);
+      assert.ok(cachedToken(HOST_KEY));
+      assert.deepEqual((await at('gl2.transperfect.com')).headers, { Authorization: 'Bearer t1' });
     });
 
-    it('keeps the tokens of two hosts apart', async () => {
+    it('lowercases the host credential', async () => {
+      const scope = signIn('t1', {}, GL2);
+      assert.deepEqual((await at('GL2.TransPerfect.com')).headers, { Authorization: 'Bearer t1' });
+      assert.ok(scope.isDone());
+    });
+
+    it('signs in again when the host credential id changes', async () => {
       signIn('t2', {}, GL2);
-      signIn('t3', {}, GL3);
-      assert.deepEqual((await at(GL2)).headers, { Authorization: 'Bearer t2' });
-      assert.deepEqual((await at(GL3)).headers, { Authorization: 'Bearer t3' });
-      assert.deepEqual((await at(GL2)).headers, { Authorization: 'Bearer t2' });
-      assert.deepEqual((await at(GL3)).headers, { Authorization: 'Bearer t3' });
+      signIn('t3', {}, 'https://gl3.transperfect.com');
+      assert.deepEqual((await at('gl2.transperfect.com')).headers, { Authorization: 'Bearer t2' });
+      const changed = { key: `${KEY}/host=cred_i` };
+      assert.deepEqual((await at('gl3.transperfect.com', changed)).headers, { Authorization: 'Bearer t3' });
+      assert.deepEqual((await at('gl2.transperfect.com')).headers, { Authorization: 'Bearer t2' });
       assert.ok(nock.isDone());
     });
 
-    it('refreshes at the filled host', async () => {
+    it('refreshes at the stored host', async () => {
       const now = Date.now();
       const clock = sinon.stub(Date, 'now').returns(now);
       signIn('t1', { expiresIn: 120 }, GL2);
-      await at(GL2);
+      await at('gl2.transperfect.com');
       clock.returns(now + 61 * 1000);
       nock(GL2).matchHeader('authorization', BASIC)
         .post('/oauth/token', 'grant_type=refresh_token&refresh_token=r1')
         .reply(200, tokenBody('t2'));
-      assert.deepEqual((await at(GL2)).headers, { Authorization: 'Bearer t2' });
+      assert.deepEqual((await at('gl2.transperfect.com')).headers, { Authorization: 'Bearer t2' });
     });
 
-    it('denies a filled host outside egressHosts', async () => {
-      await rejects(at('https://evil.example.com'), 403, 'egress-denied');
-      await rejects(at('https://transperfect.com'), 403, 'egress-denied');
+    it('needs the host credential', async () => {
+      await rejects(at(undefined), 409, 'secret-missing');
+      await rejects(at(''), 409, 'secret-missing');
       assert.equal(nock.pendingMocks().length, 0);
     });
 
-    it('needs the request URL', async () => {
-      await rejects(at(GL2, { url: null }), 501, 'auth-profile-unsupported');
+    [
+      'https://gl2.transperfect.com',
+      'gl2.transperfect.com:8443',
+      'gl2.transperfect.com/oauth',
+      'user@gl2.transperfect.com',
+      'gl2.transperfect.com.',
+      ' gl2.transperfect.com',
+      'gl2 .transperfect.com',
+      'gl2',
+      '-gl2.transperfect.com',
+      'gl2-.transperfect.com',
+      'gl2..transperfect.com',
+      'gl_2.transperfect.com',
+      '10.0.0.1',
+      '1.2',
+      '[::1]',
+      'xn--a.transperfect.com',
+      'gl2.0x7f',
+      `${'a'.repeat(64)}.transperfect.com`,
+      `${'a.'.repeat(120)}transperfect.com`,
+    ].forEach((host) => {
+      it(`rejects the host credential ${JSON.stringify(host)} without echoing it`, async () => {
+        await assert.rejects(at(host), (e) => e.status === 409 && e.code === 'secret-invalid'
+          && !e.message.includes(host.trim()));
+      });
+    });
+
+    it('denies a stored host outside egressHosts without echoing it', async () => {
+      await Promise.all(['evil.example.com', 'transperfect.com', 'gl2.transperfect.local'].map(
+        (host) => assert.rejects(at(host), (e) => e.status === 403 && e.code === 'egress-denied'
+          && !e.message.includes(host)),
+      ));
+      assert.equal(nock.pendingMocks().length, 0);
+    });
+
+    it('does not need a host credential for a static tokenUrl', async () => {
+      signIn('t1');
+      assert.deepEqual((await get(MANIFEST, { values: { ...VALUES, host: 'evil.example.com' } })).headers, { Authorization: 'Bearer t1' });
     });
 
     [
@@ -268,8 +316,8 @@ describe('oauth-password', () => {
       '{{host}}/oauth/token',
     ].forEach((tokenUrl) => {
       it(`rejects ${tokenUrl}`, async () => {
-        const manifest = { ...MANIFEST_HOST, auth: { ...MANIFEST.auth, tokenUrl } };
-        await rejects(get(manifest, { url: new URL(`${GL2}/x`) }), 501, 'auth-profile-unsupported');
+        const manifest = { ...MANIFEST_HOST, auth: { ...MANIFEST_HOST.auth, tokenUrl } };
+        await rejects(get(manifest, { values: { ...VALUES, host: 'gl2.transperfect.com' } }), 501, 'auth-profile-unsupported');
       });
     });
   });
