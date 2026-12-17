@@ -442,6 +442,69 @@ describe('POST /gateway/egress', () => {
     });
   });
 
+  describe('oauth-client-credentials', () => {
+    const LOGIN = 'https://login.sample.example.com';
+    const OAUTH_MANIFEST = {
+      ...MANIFEST,
+      egressHosts: [...MANIFEST.egressHosts, 'login.sample.example.com'],
+      auth: {
+        profile: 'oauth-client-credentials',
+        tokenUrl: `${LOGIN}/oauth/token`,
+        credentials: [{ name: 'clientId', required: true }, { name: 'clientSecret', required: true }],
+      },
+    };
+    const OAUTH_TRANSLATION = sheet({
+      connectors: [{ id: 'sample' }],
+      credentials: [
+        { connector: 'sample', field: 'clientId', id: 'cred_a' },
+        { connector: 'sample', field: 'clientSecret', id: 'cred_b' },
+      ],
+    });
+    const KV = {
+      'cred:cred_a': { ...RECORD, field: 'clientId', value: 'client-1' },
+      'cred:cred_b': { ...RECORD, field: 'clientSecret', value: 'client-secret' },
+    };
+
+    function oauthChecks() {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, OAUTH_TRANSLATION);
+      manifest(OAUTH_MANIFEST);
+    }
+
+    function token(value) {
+      nock(LOGIN, { badheaders: ['authorization'] })
+        .matchHeader('content-type', 'application/x-www-form-urlencoded')
+        .post('/oauth/token', 'grant_type=client_credentials&client_id=client-1&client_secret=client-secret')
+        .reply(200, { access_token: value, token_type: 'Bearer', expires_in: 3600 });
+    }
+
+    it('signs in, retries once with a new token when the vendor rejects a cached one', async () => {
+      oauthChecks();
+      token('t1');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1')
+        .post('/v1/jobs').reply(200, 'first', { 'content-type': 'text/plain' });
+      const first = await egress(BODY, { kv: fakeKv(KV) });
+      assert.equal(first.body.body, 'first');
+      assert.ok(!JSON.stringify(first.body).includes('client-secret'));
+
+      oauthChecks();
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1').post('/v1/jobs').reply(401);
+      token('t2');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t2').post('/v1/jobs', { a: 1 }).reply(200, 'second', { 'content-type': 'text/plain' });
+      assert.equal((await egress(BODY, { kv: fakeKv(KV) })).body.body, 'second');
+    });
+
+    it('fails with vendor-sign-in-required when the vendor rejects the client', async () => {
+      oauthChecks();
+      nock(LOGIN).post('/oauth/token').reply(401, { error: 'invalid_client' });
+      const res = await egress(BODY, { kv: fakeKv(KV) });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'vendor-sign-in-required');
+    });
+  });
+
   it('returns a redirect to the connector without following it', async () => {
     allChecks();
     nock(VENDOR).post('/v1/jobs').reply(302, '', { Location: `${VENDOR}/v1/other` });
