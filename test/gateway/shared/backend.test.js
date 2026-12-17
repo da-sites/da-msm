@@ -107,6 +107,15 @@ describe('gateway backend', () => {
       aemStatus('o', 's', 404);
       await assert.rejects(canWrite(env(), 'tok', 'o', 's', PATH), { status: 502, code: 'backend-error' });
     });
+
+    it('turns a non-JSON status body into backend-error without leaking it', async () => {
+      ping('o', 's', true);
+      aemStatus('o', 's', 200, 'alice@example.com');
+      await assert.rejects(
+        canWrite(env(), 'tok', 'o', 's', PATH),
+        (e) => e.status === 502 && e.code === 'backend-error' && !e.message.includes('alice@example.com'),
+      );
+    });
   });
 
   describe('detection', () => {

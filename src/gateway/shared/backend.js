@@ -87,7 +87,12 @@ async function helix6Actions(env, token, org, site, path) {
   if (!res.ok) {
     throw backendError(`status returned ${res.status}`);
   }
-  const body = await res.json();
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    throw backendError('status response is not valid JSON');
+  }
   return body.preview?.permissions ?? [];
 }
 
