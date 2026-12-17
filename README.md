@@ -380,6 +380,10 @@ Optional tuning vars (positive integers; invalid or missing values fall back to 
 
 The gateway also uses `AEM_ADMIN_ORIGIN` (Helix 5/6 detection), `AEM_API_ORIGIN` (Helix 6 permissions), and the `CREDENTIALS` KV namespace (credential store). The KV binding has no id in production, so the first deploy creates the namespace. Previews do not create one, so all previews share the `da-msm-preview-credentials` namespace, bound by id.
 
+The `PLATFORM_CREDENTIALS` worker secret holds the credentials of the `platform-credential` auth
+profile. It is set outside `cloudflare.config.ts`, so a deploy does not need it; without it, that
+profile denies every connector.
+
 ## Code Layout
 
 ```
@@ -454,7 +458,7 @@ manifest's `egressHosts`. Only `Accept`, `Accept-Language`, `Content-Type`, `If-
 call fails with `400 header-not-allowed`, unless the manifest lists it in `egressHeaders`
 (names such as `Authorization`, `Cookie`, `User-Agent`, `X-Forwarded-*`, and `CF-*` are never
 allowed). It then adds the credentials with the manifest's auth profile (`api-key-header`,
-`token-exchange`, or `oauth-client-credentials`) and forwards the call. The gateway does not
+`token-exchange`, `oauth-client-credentials`, or `platform-credential`) and forwards the call. The gateway does not
 follow redirects: a `3xx` goes back to the connector, which can send a new egress call to the `Location`. Locations whose first segment is reserved (`.da`)
 are rejected. Single-label and reserved
 host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain
@@ -484,6 +488,21 @@ to `tokenUrl` (`client_secret_post`), which must be an egress host. It reads `ac
 `expires_in` from the JSON response and sends the token as `Authorization: Bearer`. It ignores
 `refresh_token`: an expired token signs in again. Caching, the retry on `401`, and the sign-in
 errors work as for `token-exchange`.
+
+The `platform-credential` profile uses a credential the gateway holds itself, so sites need no
+setup and the manifest declares no `credentials`. The worker secret `PLATFORM_CREDENTIALS` is a JSON
+object that maps a connector id to `{ "type": "google-service-account", "scope": "…", "key": {…} }`,
+where `scope` is space-separated and `key` is the Google service account JSON key. The connector ids
+in it are the allow list: any other connector with this profile gets `403 connector-not-allowed`,
+as does every connector when the secret is not set. A secret that is set but is not a JSON object
+returns `502 auth-failed`. The gateway signs a JWT
+(RS256) for `client_email` with `scope`, posts it as a `jwt-bearer` grant to the fixed URL
+`https://oauth2.googleapis.com/token` (not the key's `token_uri`, and not an egress host), and sends
+the token as `Authorization: Bearer`. One token per connector is shared by all orgs and sites, until
+60 seconds before it expires, with the same retry on `401`. An entry that is not valid, a `4xx` or
+`5xx` from the token endpoint, or a bad token response returns `502 auth-failed`, because the
+gateway's own credential failed; a token endpoint that does not answer in time returns `504`. An unknown `type` returns `501 auth-profile-unsupported`. Secrets never go in KV or config. Set the
+secret with `cf workers secrets update PLATFORM_CREDENTIALS --worker da-msm --type secret_text --text "$(cat platform-credentials.json)"`.
 
 Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
 fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,
