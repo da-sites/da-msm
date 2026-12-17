@@ -16,6 +16,7 @@ import { getManifest } from '../shared/manifests.js';
 import {
   GatewayError, gatewayRoute, json, noContent,
 } from '../shared/response.js';
+import { readLimited } from '../shared/streams.js';
 
 const REPLACED_TTL_SECONDS = 60 * 60;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -31,31 +32,12 @@ function newId() {
   return `cred_${base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
 }
 
-async function readBytes(request) {
-  const reader = request.body?.getReader();
-  const chunks = [];
-  let size = 0;
-  const pump = async () => {
-    const { done, value } = await reader.read();
-    if (done) {
-      return;
-    }
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      reader.cancel().catch(() => {});
-      throw new GatewayError(413, 'payload-too-large', `body exceeds ${MAX_BODY_BYTES} bytes`);
-    }
-    chunks.push(value);
-    await pump();
-  };
-  if (reader) {
-    await pump();
-  }
-  return new Blob(chunks).arrayBuffer();
-}
-
 async function readBody(request) {
-  const bytes = await readBytes(request);
+  const bytes = await readLimited(
+    request.body,
+    MAX_BODY_BYTES,
+    () => new GatewayError(413, 'payload-too-large', `body exceeds ${MAX_BODY_BYTES} bytes`),
+  );
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
