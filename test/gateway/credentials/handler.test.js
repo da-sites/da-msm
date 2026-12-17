@@ -13,12 +13,29 @@ import assert from 'node:assert/strict';
 import nock from 'nock';
 import worker from '../../../src/index.js';
 import {
-  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
+  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, bundleManifest, env, execCtx, fakeKv, setup, teardown,
 } from '../../utils.js';
 
 const PATH = '/.da/loc/config/translation.json';
 const CONNECTORS = {
   sample: { version: '1.0.0', integrity: 'sha384-YkSnem/1c66adKoI2Wmbsa/JIslfmt9PvWc3+HfeG+fZU1dRPKmRnHTJUa0arNHx' },
+  password: { version: '1.0.0', integrity: 'sha384-password' },
+};
+const PASSWORD_MANIFEST = {
+  version: '1.0.0',
+  integrity: 'sha384-password',
+  egressHosts: ['*.transperfect.com'],
+  auth: {
+    profile: 'oauth-password',
+    tokenUrl: 'https://{{host}}/oauth/token',
+    credentials: [
+      { name: 'clientId', required: true },
+      { name: 'clientSecret', required: true },
+      { name: 'username', required: true },
+      { name: 'password', required: true },
+      { name: 'host', required: true },
+    ],
+  },
 };
 const TOKEN = 'ims-token';
 
@@ -171,6 +188,36 @@ describe('POST /gateway/credentials', () => {
     texts.forEach((text, i) => {
       assert.equal(JSON.parse(text).error, 'invalid-request');
       assert.ok(!text.includes(values[i]));
+    });
+    assert.equal(kv.puts.length, 0);
+  });
+
+  it('stores a valid host name for an oauth-password connector', async () => {
+    bundleManifest('password', PASSWORD_MANIFEST);
+    writable();
+    writable();
+    const kv = fakeKv();
+    const body = { ...BODY, connector: 'password', field: 'host' };
+    assert.equal((await post({ ...body, value: 'GL2.transperfect.com' }, kv)).status, 201);
+    assert.equal((await post({ ...body, field: 'password', value: 'https://x/' }, kv)).status, 201);
+    assert.equal(kv.puts.length, 2);
+  });
+
+  it('rejects a host that is not a host name for an oauth-password connector', async () => {
+    bundleManifest('password', PASSWORD_MANIFEST);
+    const kv = fakeKv();
+    const values = [
+      'https://gl2.transperfect.com', 'gl2.transperfect.com:443', 'gl2.transperfect.com/x',
+      'u@gl2.transperfect.com', 'gl2.transperfect.com.', 'gl2', '10.0.0.1', 'xn--a.transperfect.com', ' gl2.transperfect.com',
+    ];
+    values.forEach(() => writable());
+    const body = { ...BODY, connector: 'password', field: 'host' };
+    const responses = await Promise.all(values.map((value) => post({ ...body, value }, kv)));
+    const texts = await Promise.all(responses.map((res) => res.text()));
+    responses.forEach((res) => assert.equal(res.status, 400));
+    texts.forEach((text, i) => {
+      assert.equal(JSON.parse(text).error, 'invalid-request');
+      assert.ok(!text.includes(values[i].trim()));
     });
     assert.equal(kv.puts.length, 0);
   });

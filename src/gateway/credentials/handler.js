@@ -11,6 +11,7 @@
  */
 import { bearerToken } from '../shared/auth.js';
 import { checkConfigWrite, isName } from '../shared/config.js';
+import { isHostname } from '../shared/hostnames.js';
 import { isCredentialId } from '../shared/ids.js';
 import { getManifest } from '../shared/manifests.js';
 import {
@@ -76,6 +77,9 @@ async function create({ env }, { request }) {
 
   if (manifest.auth.profile === 'api-key-header' && /[\r\n\0]/.test(value)) {
     throw invalid('value is not a valid header value');
+  }
+  if (manifest.auth.profile === 'oauth-password' && field === 'host' && !isHostname(value)) {
+    throw invalid('value is not a valid host name');
   }
 
   let old;

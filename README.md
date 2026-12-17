@@ -454,7 +454,7 @@ manifest's `egressHosts`. Only `Accept`, `Accept-Language`, `Content-Type`, `If-
 call fails with `400 header-not-allowed`, unless the manifest lists it in `egressHeaders`
 (names such as `Authorization`, `Cookie`, `User-Agent`, `X-Forwarded-*`, and `CF-*` are never
 allowed). It then adds the credentials with the manifest's auth profile (`api-key-header`,
-`token-exchange`, or `oauth-client-credentials`) and forwards the call. The gateway does not
+`token-exchange`, `oauth-client-credentials`, or `oauth-password`) and forwards the call. The gateway does not
 follow redirects: a `3xx` goes back to the connector, which can send a new egress call to the `Location`. Locations whose first segment is reserved (`.da`)
 are rejected. Single-label and reserved
 host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain
@@ -484,6 +484,23 @@ to `tokenUrl` (`client_secret_post`), which must be an egress host. It reads `ac
 `expires_in` from the JSON response and sends the token as `Authorization: Bearer`. It ignores
 `refresh_token`: an expired token signs in again. Caching, the retry on `401`, and the sign-in
 errors work as for `token-exchange`.
+
+The `oauth-password` profile uses the OAuth 2.0 resource owner password grant (RFC 6749 §4.3).
+It reads the credentials named `clientId`, `clientSecret`, `username`, and `password`; a missing
+one returns `409 secret-missing`. It posts the form `grant_type=password&username=…&password=…` to
+`tokenUrl`, and authenticates the client with `Authorization: Basic` over the form-encoded client
+id and secret (`client_secret_basic`). It reads `access_token`, `expires_in`, and `refresh_token`
+and sends the token as `Authorization: Bearer`. An expired token is refreshed at `tokenUrl` with
+`grant_type=refresh_token`; when the refresh fails, it signs in again. Caching, the retry on `401`,
+and the sign-in errors work as for `token-exchange`. When the vendor host differs per customer,
+`tokenUrl` can start with `https://{{host}}/`. The host then comes from the site's `host`
+credential, which the manifest declares and which is set with the other credentials. The gateway
+never uses the host of the egress call for sign-in. The `host` value must be a plain host name,
+such as `gl2.vendor.example.com`, without a scheme, port, or path; the credentials endpoint
+rejects anything else with `400 invalid-request`. At egress, a missing `host` returns
+`409 secret-missing`, an invalid one `409 secret-invalid`, and a host outside `egressHosts`
+`403 egress-denied`. `{{host}}` is the only placeholder allowed in `tokenUrl`, and only as the
+whole host; anything else returns `501 auth-profile-unsupported`.
 
 Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
 fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,
