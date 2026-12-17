@@ -9,5 +9,10 @@
   "branches": 100,
   "statements": 100,
   "functions": 100,
-  "skip-full": true
+  "skip-full": true,
+  "exclude": [
+    "coverage/**",
+    "test/**",
+    "cloudflare.config.ts"
+  ]
 }

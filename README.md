@@ -415,6 +415,7 @@ rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use o
 `GET /gateway/connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
 It is public and cached for 5 minutes. Browsers load each connector's `connector.js` from
 jsDelivr at that exact version and verify it against `integrity`.
+In dev mode, an entry can be `{ version, url }` instead (see [Unpublished connectors](#unpublished-connectors)).
 
 The gateway reads each connector's manifest from `src/gateway/manifests/`, never from the network.
 `getManifest` returns the bundled `{id}@{version}.json` only if its `integrity` and `version` match
@@ -500,6 +501,30 @@ npm test
 # Test the worker locally
 curl "http://localhost:8787/acme/us-site/content/test"
 ```
+
+`npm run dev` runs `cf dev --mode dev`. Dev mode uses the production DA origins, a local `CREDENTIALS` KV, and the worker name `da-msm-dev`. Dev mode is local only: `cloudflare.config.ts` throws for `cf deploy --mode dev` and `cf previews deploy --mode dev`, so no remote KV or public worker is created.
+
+#### Unpublished connectors
+
+In dev mode, `CONNECTORS` comes from `connectors.dev.json` (gitignored). Without the file, it lists the `sample` connector. An entry can be `{ version, url }` instead of `{ version, integrity }`:
+
+```json
+{
+  "smartling": { "version": "1.0.0", "url": "http://127.0.0.1:7431/smartling/" }
+}
+```
+
+The gateway then loads `${url}connector.json` on every call, with no integrity check. `GET /gateway/connectors` returns the `url`, and the client loads `connector.js` from it. Restart `npm run dev` after you change the file.
+
+To test an unpublished connector end to end:
+
+1. In adobe/aem-translation-connectors, run `npm install`, then `npm run dev -w packages/sdk` from the root. It rebuilds each connector on change, serves it at `http://127.0.0.1:7431/<id>/`, and prints a `connectors.dev.json` to copy. `npm run dev -w packages/sdk -- <id>` serves only that connector.
+2. Here, save that output as `connectors.dev.json` and run `npm run dev`.
+3. Open the [translation tester](https://da.live/app/adobe-rnd/aem-apps/tools/apps/translation-tester/translation-tester?ref=translation-tester-app) on da.live, choose Gateway **Dev** (`http://localhost:8787/gateway`), store the connector's credentials, and press **Run**. Chrome blocks the da.live app from reaching localhost; see [Chrome blocks localhost](https://github.com/adobe-rnd/aem-apps/tree/translation-tester-app/tools/apps/translation-tester#chrome-blocks-localhost) for the workarounds.
+
+Any static server with CORS works too, for example `npx serve --cors -l 7431 connectors/smartling/dist` with the url `http://127.0.0.1:7431/`.
+
+Only dev mode sets `ALLOW_CONNECTOR_URLS=true`. Without it, the gateway hides `url` entries and rejects them with `502 backend-error`. The `url` must be a folder on `localhost`, `127.0.0.1`, or `[::1]` and end with `/`.
 
 ### Deployment
 

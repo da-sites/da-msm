@@ -9,6 +9,7 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { existsSync, readFileSync } from 'node:fs';
 import { bindings, defineConfig } from 'cf/config';
 
 const worker = {
@@ -31,20 +32,41 @@ const previewConnectors = {
 
 const PREVIEW_CREDENTIALS = '9d9a460ac38643689d0de3b98c863f9a';
 
-export default defineConfig((ctx) => ({
-  worker: {
-    ...worker,
-    name: 'da-msm',
-    env: {
-      CONTENT_ORIGIN: bindings.text('https://content.da.live'),
-      ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
-      AEM_ADMIN_ORIGIN: bindings.text('https://admin.hlx.page'),
-      AEM_API_ORIGIN: bindings.text('https://api.aem.live'),
-      CREDENTIALS: ctx.isPreview ? bindings.kv({ id: PREVIEW_CREDENTIALS }) : bindings.kv(),
-      MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
-      RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
-      MAX_INHERITANCE_DEPTH: bindings.text('6'),
-      CONNECTORS: bindings.json(ctx.isPreview ? previewConnectors : {}),
+const DEV_CONNECTORS = new URL('./connectors.dev.json', import.meta.url);
+
+function connectors(ctx) {
+  if (ctx.mode !== 'dev') {
+    return ctx.isPreview ? previewConnectors : {};
+  }
+  return existsSync(DEV_CONNECTORS)
+    ? JSON.parse(readFileSync(DEV_CONNECTORS, 'utf-8'))
+    : previewConnectors;
+}
+
+function assertLocalOnly(ctx) {
+  if (ctx.mode === 'dev' && (ctx.isPreview || process.argv[2] !== 'dev')) {
+    throw new Error('dev mode is local only; use npm run dev');
+  }
+}
+
+export default defineConfig((ctx) => {
+  assertLocalOnly(ctx);
+  return {
+    worker: {
+      ...worker,
+      name: ctx.mode === 'dev' ? 'da-msm-dev' : 'da-msm',
+      env: {
+        CONTENT_ORIGIN: bindings.text('https://content.da.live'),
+        ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
+        AEM_ADMIN_ORIGIN: bindings.text('https://admin.hlx.page'),
+        AEM_API_ORIGIN: bindings.text('https://api.aem.live'),
+        CREDENTIALS: ctx.isPreview ? bindings.kv({ id: PREVIEW_CREDENTIALS }) : bindings.kv(),
+        MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
+        RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
+        MAX_INHERITANCE_DEPTH: bindings.text('6'),
+        CONNECTORS: bindings.json(connectors(ctx)),
+        ALLOW_CONNECTOR_URLS: ctx.mode === 'dev' && bindings.text('true'),
+      },
     },
-  },
-}));
+  };
+});

@@ -12,10 +12,66 @@
 import { MANIFESTS } from '../manifests/index.js';
 import { GatewayError } from './response.js';
 
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+function unavailable(label) {
+  return new GatewayError(502, 'backend-error', `manifest of ${label} is not available`);
+}
+
+async function download(url, label) {
+  let manifest;
+  try {
+    const res = await fetch(url);
+    manifest = res.ok ? await res.json() : null;
+  } catch {
+    manifest = null;
+  }
+  if (!manifest) {
+    throw unavailable(label);
+  }
+  return manifest;
+}
+
+function isLocalFolder(value) {
+  if (typeof value !== 'string' || !value.endsWith('/')) {
+    return false;
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return ['http:', 'https:'].includes(url.protocol) && LOOPBACK.includes(url.hostname)
+    && url.pathname.endsWith('/') && !url.search && !url.hash;
+}
+
+function isUrlEntry(entry) {
+  return Object.hasOwn(entry, 'url');
+}
+
+function allowsUrls(env) {
+  return env.ALLOW_CONNECTOR_URLS === 'true';
+}
+
+export function listConnectors(env) {
+  const connectors = env.CONNECTORS ?? {};
+  if (allowsUrls(env)) {
+    return connectors;
+  }
+  return Object.fromEntries(Object.entries(connectors).filter(([, entry]) => !isUrlEntry(entry)));
+}
+
 export async function getManifest(env, id) {
   const entry = Object.hasOwn(env.CONNECTORS ?? {}, id) ? env.CONNECTORS[id] : null;
   if (!entry) {
     return null;
+  }
+  if (isUrlEntry(entry)) {
+    if (!allowsUrls(env) || !isLocalFolder(entry.url)) {
+      throw new GatewayError(502, 'backend-error', `${id} has a url entry, which only local mode allows`);
+    }
+    return download(new URL('connector.json', entry.url).href, `${id} at ${entry.url}`);
   }
   const { version, integrity } = entry;
   const manifest = Object.hasOwn(MANIFESTS, `${id}@${version}`) ? MANIFESTS[`${id}@${version}`] : null;
