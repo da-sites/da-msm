@@ -8,7 +8,8 @@
     "test": "c8 mocha",
     "dev": "cf dev",
     "deploy": "cf deploy",
-    "deploy:stage": "cf deploy --mode stage",
+    "deploy:preview": "cf previews deploy",
+    "cleanup:preview": "cf previews delete \"$(git branch --show-current)\" --worker da-msm",
     "semantic-release": "semantic-release",
     "semantic-release-dry": "semantic-release --dry-run --no-ci --branches $CI_BRANCH"
   },

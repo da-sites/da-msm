@@ -169,8 +169,7 @@ responses include:
 x-html2md-img-src: content.da.live
 ```
 
-The host is derived from `CONTENT_ORIGIN`, so stage responses instead allow
-`stage-content.da.live`. This also applies to cached HTML and detached pages.
+The host is derived from `CONTENT_ORIGIN`. This also applies to cached HTML and detached pages.
 Only the configured DA content host is allowed, not arbitrary external image
 hosts. The preview request must still supply `x-content-source-authorization`.
 See [BYOM image authentication](https://www.aem.live/developer/byom#image-authentication-for-byom-content-sources).
@@ -365,35 +364,11 @@ This means a change to content, redirects, or the MSM config itself may take up 
 
 ## Environments
 
-The worker supports multiple environments via `cf` modes, each targeting a different DA content and admin origin.
+Production deploys the `da-msm` worker. A [Preview](https://developers.cloudflare.com/workers/previews/) is an isolated copy of that worker for one branch, with its own URL. Previews use the production DA origins. Deploy one only when a branch needs it.
 
-| Environment | Content Origin | Admin Origin | Worker Name |
-|---|---|---|---|
-| Production (default) | `content.da.live` | `admin.da.live` | `da-msm` |
-| Stage | `stage-content.da.live` | `stage-admin.da.live` | `da-msm-stage` |
+`cloudflare.config.ts` returns one configuration. `ctx.isPreview` selects the values that differ in a preview.
 
-Configuration in `cloudflare.config.ts`, where each environment is a `case` of `ctx.mode`:
-
-```ts
-switch (ctx.mode) {
-  case 'stage': {
-    // ...
-    env: {
-      CONTENT_ORIGIN: bindings.text('https://stage-content.da.live'),
-      ADMIN_ORIGIN: bindings.text('https://stage-admin.da.live'),
-    },
-  }
-  default: {
-    // ...
-    env: {
-      CONTENT_ORIGIN: bindings.text('https://content.da.live'),
-      ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
-    },
-  }
-}
-```
-
-Optional tuning vars (positive integers; invalid or missing values fall back to the defaults shown). Each mode returns a complete configuration, so set them in the `stage` case explicitly to override stage.
+Optional tuning vars (positive integers; invalid or missing values fall back to the defaults shown):
 
 | Var | Default | Meaning |
 |---|---|---|
@@ -401,7 +376,7 @@ Optional tuning vars (positive integers; invalid or missing values fall back to 
 | `RESOLVED_CACHE_TTL_SECONDS` | `300` | Default `Cache-Control` max-age for cached and merged responses |
 | `MAX_INHERITANCE_DEPTH` | `6` | Maximum number of ancestors walked |
 
-Each environment deploys as a separate worker with its own `workers.dev` endpoint, so your site's content source configuration (`fstab.yaml` or the Configuration Service API) can point to the appropriate one.
+`CONNECTORS` (JSON) is the hand-maintained allow list of translation connectors that the gateway serves, as `{ [id]: { version, integrity } }`. Production starts empty. Previews list the `sample` connector from [adobe/aem-translation-connectors](https://github.com/adobe/aem-translation-connectors). Copy `version` and `integrity` from the connector's published `dist/connector.json`.
 
 ## Code Layout
 
@@ -412,6 +387,8 @@ src/
   content/            /{org}/{site}/{path}: handler, redirects merge, ancestor probing,
                       locale placeholders and links
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
+  gateway/            translation gateway under /gateway: index.js exports the route handlers,
+                      connectors/ route, shared/ CORS and JSON error shape
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
@@ -419,10 +396,20 @@ src/
 ```
 
 Register routes in `src/index.js`. Routes match in registration order, so register a specific
-route such as `/egress` before the `/:org/:site/*` content route. A handler is
+route such as `/gateway/egress` before the `/:org/:site/*` content route. A handler is
 `(context, info) => Response`. `context` holds `env`, `settings`, `log` and `execCtx`. `info`
 holds `request`, the route variables (`org`, `site`, `path`) and `queryString`. An error with a
 `statusCode` becomes that status; any other error becomes a logged `500`.
+
+Gateway routes use `gatewayRoute` from `src/gateway/shared/response.js`. It answers CORS preflights,
+rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use one JSON shape:
+`{ "error": "<code>", "message": "..." }`.
+
+### Translation gateway
+
+`GET /gateway/connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
+It is public and cached for 5 minutes. Browsers load each connector's manifest and entry from
+jsDelivr at that exact version.
 
 ## Development
 
@@ -449,16 +436,21 @@ curl "http://localhost:8787/acme/us-site/content/test"
 # Deploy production worker
 npm run deploy
 
-# Deploy stage worker
-npm run deploy:stage
+# Deploy or update the preview of the current branch
+npm run deploy:preview
+
+# Delete the preview of the current branch
+npm run cleanup:preview
 ```
 
-After deployment, the endpoints will be:
+The endpoints are:
 - **Production**: `https://da-msm.your-domain.workers.dev`
-- **Stage**: `https://da-msm-stage.your-domain.workers.dev`
+- **Preview**: `https://<branch>-da-msm.your-domain.workers.dev`
+
+The preview name is the current git branch. `cleanup:preview` deletes the preview with that name, so run it from the same branch. Previews are public, like the production URL.
 
 ### Releases
 
 Commits to `main` follow [Conventional Commits](https://www.conventionalcommits.org/).
 `semantic-release` computes the version, updates `CHANGELOG.md`, tags the release, and runs
-`npm run deploy` (production). Stage is deployed manually with `npm run deploy:stage`.
+`npm run deploy` (production). Previews are deployed manually with `npm run deploy:preview`.
