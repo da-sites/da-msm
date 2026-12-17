@@ -459,6 +459,13 @@ host names (`localhost`, `.local`, `.internal`, and similar) are denied even whe
 (`*.com`, `*.co.uk`, `*.workers.dev`) are ignored. The
 deadline is at most 30 seconds, and request and response bodies are capped at 10 MB.
 
+A call with an empty `scope.locations` is a config-scope call, such as `languages` or `choices` while
+an author edits the translation config. It needs write on the site's
+`/.da/loc/config/translation.json` instead of the location checks (`403 forbidden-config`). When
+the site's config points at another site with `use`, the call also needs write on that site's
+`translation.json`, because the credentials come from there. The connector, host, and credential
+checks still run.
+
 Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
 fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,
 `connector`, `version`, `vendorMethod`, `vendorHost` (the matched `egressHosts` entry, so a wildcard is logged as

@@ -10,8 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { bearerToken } from '../shared/auth.js';
-import { canWrite } from '../shared/backend.js';
-import { isName, TRANSLATION_CONFIG } from '../shared/config.js';
+import { checkConfigWrite, isName } from '../shared/config.js';
 import { isCredentialId } from '../shared/ids.js';
 import { getManifest } from '../shared/manifests.js';
 import {
@@ -30,12 +29,6 @@ function newId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const base64 = btoa(String.fromCharCode(...bytes));
   return `cred_${base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
-}
-
-async function checkWrite(env, token, org, site) {
-  if (!await canWrite(env, token, org, site, TRANSLATION_CONFIG)) {
-    throw new GatewayError(403, 'forbidden-config', `no write on ${TRANSLATION_CONFIG} of ${org}/${site}`);
-  }
 }
 
 async function readBytes(request) {
@@ -89,7 +82,7 @@ async function create({ env }, { request }) {
   if (replaces !== undefined && !isCredentialId(replaces)) {
     throw invalid('replaces must be a credential id');
   }
-  await checkWrite(env, token, org, site);
+  await checkConfigWrite(env, token, org, site);
 
   const manifest = await getManifest(env, connector);
   if (!manifest) {
@@ -143,7 +136,7 @@ async function remove({ env }, { request, id }) {
   if (!isCredentialId(id)) {
     throw invalid('id must be a credential id');
   }
-  await checkWrite(env, token, org, site);
+  await checkConfigWrite(env, token, org, site);
   const record = await env.CREDENTIALS.get(`cred:${id}`, 'json');
   if (!record || record.org !== org || record.site !== site) {
     throw new GatewayError(404, 'credential-not-found', 'credential not found');

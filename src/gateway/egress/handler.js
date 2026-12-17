@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { bearerToken } from '../shared/auth.js';
+import { checkConfigWrite } from '../shared/config.js';
 import { gatewayRoute, json } from '../shared/response.js';
 import { authHeaders } from './auth/index.js';
 import { resolveCredentials } from './auth/credentials.js';
@@ -25,12 +26,19 @@ async function run(env, token, req, deadline, audit) {
   const {
     org, site, locations, connector,
   } = req;
-  await checkWrite(env, token, org, site, locations);
-  await checkScope(env, token, org, site, locations);
+  if (locations.length) {
+    await checkWrite(env, token, org, site, locations);
+    await checkScope(env, token, org, site, locations);
+  } else {
+    await checkConfigWrite(env, token, org, site);
+  }
   const { config, manifest } = await resolveConnector(env, token, org, site, connector.id);
   Object.assign(audit, {
     configSite: config.site, version: manifest.version, authProfile: manifest.auth.profile,
   });
+  if (!locations.length && config.site !== site) {
+    await checkConfigWrite(env, token, org, config.site);
+  }
   const matched = isAllowedUrl(req.url, manifest.egressHosts);
   if (!matched) {
     throw denied('egress-denied', `${req.url.host} is not an egress host of ${connector.id}`);
@@ -52,9 +60,6 @@ async function egress({ env }, { request, audit }) {
     connector: req.connector.id,
     vendorMethod: req.method,
   });
-  if (!req.locations.length) {
-    throw denied('scope-required', 'scope.locations is empty');
-  }
   const deadline = start + req.deadlineMs;
   const result = await withDeadline(run(env, token, req, deadline, audit), deadline);
   Object.assign(audit, { vendorStatus: result.status });
