@@ -70,8 +70,8 @@ export function outgoingHeaders(headers, auth) {
   return out;
 }
 
-async function respond(res) {
-  if (Number(res.headers.get('Content-Length')) > MAX_BODY) {
+async function respond(res, method) {
+  if (method !== 'HEAD' && Number(res.headers.get('Content-Length')) > MAX_BODY) {
     res.body?.cancel().catch(() => {});
     throw tooLarge('vendor response');
   }
@@ -103,7 +103,7 @@ export async function forward(req, headers, deadline) {
     const res = await fetch(req.url, {
       method: req.method, headers, body: req.body, redirect: 'manual', signal,
     });
-    return await respond(res);
+    return await respond(res, req.method);
   } catch (e) {
     if (e instanceof GatewayError) {
       throw e;

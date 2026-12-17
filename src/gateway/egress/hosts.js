@@ -52,5 +52,5 @@ export function isAllowedUrl(url, egressHosts) {
   if (isIpLiteral(url.hostname) || isReserved(url.hostname)) {
     return false;
   }
-  return (egressHosts ?? []).some((pattern) => matches(url.hostname, pattern));
+  return (egressHosts ?? []).find((pattern) => matches(url.hostname, pattern)) ?? false;
 }

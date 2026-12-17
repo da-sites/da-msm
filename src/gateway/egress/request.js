@@ -16,6 +16,7 @@ import {
 } from './limits.js';
 
 const MAX_LOCATIONS = 50;
+const RESERVED_SEGMENTS = ['.da'];
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 function invalid(message) {
@@ -27,7 +28,8 @@ function isLocation(path) {
     return true;
   }
   return typeof path === 'string' && /^(\/[A-Za-z0-9._-]+)+\/?$/.test(path)
-    && !path.split('/').some((segment) => segment === '.' || segment === '..');
+    && !path.split('/').some((segment) => segment === '.' || segment === '..')
+    && !RESERVED_SEGMENTS.includes(path.split('/')[1]);
 }
 
 export function normalizePath(path) {
@@ -86,9 +88,12 @@ export function parse(body) {
   if (!METHODS.includes(method)) {
     throw invalid(`request.method ${method} is not supported`);
   }
-  if (typeof headers !== 'object' || Array.isArray(headers)
+  if (typeof headers !== 'object' || headers === null || Array.isArray(headers)
     || !Object.values(headers).every((v) => typeof v === 'string')) {
     throw invalid('request.headers must map names to strings');
+  }
+  if (Object.values(headers).some((v) => /[\r\n\0]/.test(v))) {
+    throw invalid('request.headers values must not contain control characters');
   }
   if (payload !== undefined && payload !== null && typeof payload !== 'string') {
     throw invalid('request.body must be a string');

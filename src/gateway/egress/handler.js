@@ -31,10 +31,11 @@ async function run(env, token, req, deadline, audit) {
   Object.assign(audit, {
     configSite: config.site, version: manifest.version, authProfile: manifest.auth.profile,
   });
-  if (!isAllowedUrl(req.url, manifest.egressHosts)) {
+  const matched = isAllowedUrl(req.url, manifest.egressHosts);
+  if (!matched) {
     throw denied('egress-denied', `${req.url.host} is not an egress host of ${connector.id}`);
   }
-  Object.assign(audit, { vendorHost: req.url.host });
+  Object.assign(audit, { vendorHost: matched });
   checkHeaders(req.headers, manifest.egressHeaders);
   const values = await resolveCredentials(env, org, config, connector.id, manifest);
   const headers = outgoingHeaders(req.headers, authHeaders(manifest.auth, values));

@@ -17,10 +17,10 @@ describe('gateway hosts', () => {
   const allowed = (url) => isAllowedUrl(new URL(url), hosts);
 
   it('allows https on listed hosts and subdomains of wildcards', () => {
-    assert.equal(allowed('https://api.example.com/v1'), true);
-    assert.equal(allowed('https://API.example.com/v1'), true);
-    assert.equal(allowed('https://eu.vendor.io/x'), true);
-    assert.equal(allowed('https://a.b.vendor.io/x'), true);
+    assert.equal(allowed('https://api.example.com/v1'), 'api.example.com');
+    assert.equal(allowed('https://API.example.com/v1'), 'api.example.com');
+    assert.equal(allowed('https://eu.vendor.io/x'), '*.vendor.io');
+    assert.equal(allowed('https://a.b.vendor.io/x'), '*.vendor.io');
   });
 
   it('denies other hosts, schemes, ports, credentials, and IP literals', () => {
@@ -46,7 +46,7 @@ describe('gateway hosts', () => {
     ]) {
       assert.equal(listed(url), false, url);
     }
-    assert.equal(listed('https://api.sample.example.com/'), true);
+    assert.equal(listed('https://api.sample.example.com/'), 'api.sample.example.com');
   });
 
   it('ignores wildcards that cover a public suffix or shared hosting domain', () => {
@@ -67,8 +67,9 @@ describe('gateway hosts', () => {
   });
 
   it('keeps ordinary wildcards and exact shared-hosting hosts working', () => {
-    assert.equal(isAllowedUrl(new URL('https://api.smartling.com/'), ['*.smartling.com']), true);
+    assert.equal(isAllowedUrl(new URL('https://api.smartling.com/'), ['*.smartling.com']), '*.smartling.com');
+    assert.equal(isAllowedUrl(new URL('https://api.smartling.com/'), ['x.com', 'api.smartling.com']), 'api.smartling.com');
     assert.equal(isAllowedUrl(new URL('https://smartling.com.evil.com/'), ['*.smartling.com']), false);
-    assert.equal(isAllowedUrl(new URL('https://foo.workers.dev/'), ['foo.workers.dev']), true);
+    assert.equal(isAllowedUrl(new URL('https://foo.workers.dev/'), ['foo.workers.dev']), 'foo.workers.dev');
   });
 });

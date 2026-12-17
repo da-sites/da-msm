@@ -453,14 +453,16 @@ call fails with `400 header-not-allowed`, unless the manifest lists it in `egres
 (names such as `Authorization`, `Cookie`, `User-Agent`, `X-Forwarded-*`, and `CF-*` are never
 allowed). It then adds the credentials with the manifest's auth profile (only
 `api-key-header` so far) and forwards the call. The gateway does not follow redirects: a `3xx` goes
-back to the connector, which can send a new egress call to the `Location`. Single-label and reserved
+back to the connector, which can send a new egress call to the `Location`. Locations whose first segment is reserved (`.da`)
+are rejected. Single-label and reserved
 host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain
 (`*.com`, `*.co.uk`, `*.workers.dev`) are ignored. The
 deadline is at most 30 seconds, and request and response bodies are capped at 10 MB.
 
 Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
 fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,
-`connector`, `version`, `vendorMethod`, `vendorHost` (host only), `vendorStatus`, and `authProfile`.
+`connector`, `version`, `vendorMethod`, `vendorHost` (the matched `egressHosts` entry, so a wildcard is logged as
+listed), `vendorStatus`, and `authProfile`.
 It never contains bodies, headers, paths, queries, credentials, tokens, or user identifiers.
 
 ## Development

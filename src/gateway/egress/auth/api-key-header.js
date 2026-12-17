@@ -9,6 +9,13 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
+import { GatewayError } from '../../shared/response.js';
+
 export default function apiKeyHeader(auth, values) {
-  return { [auth.header]: values[auth.credentials?.[0]?.name] };
+  const { name } = auth.credentials?.[0] ?? {};
+  const value = values[name];
+  if (/[\r\n\0]/.test(value)) {
+    throw new GatewayError(409, 'secret-invalid', `credential ${name} is not valid`);
+  }
+  return { [auth.header]: value };
 }

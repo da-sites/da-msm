@@ -165,6 +165,15 @@ describe('POST /gateway/egress', () => {
       });
     });
 
+    it('logs the matched wildcard entry instead of the caller-chosen host', async () => {
+      allChecks();
+      nock('https://alice-example.cdn.sample.example.com').post('/v1/jobs').reply(200, 'ok');
+      await egress(withRequest({ url: 'https://alice-example.cdn.sample.example.com/v1/jobs' }));
+      const record = audit();
+      assert.equal(record.vendorHost, '*.cdn.sample.example.com');
+      assert.ok(!log.info.firstCall.args[0].includes('alice-example'));
+    });
+
     it('logs a denied call with what is known so far', async () => {
       allChecks();
       await egress(withRequest({ url: 'https://evil.example.com/x?y=1' }));
@@ -309,6 +318,14 @@ describe('POST /gateway/egress', () => {
     assert.equal(res.status, 413);
   });
 
+  it('does not apply the response size cap to the Content-Length of a HEAD response', async () => {
+    allChecks();
+    nock(VENDOR).head('/v1/jobs').reply(200, '', { 'Content-Length': String(11 * 1024 * 1024) });
+    const res = await egress(withRequest({ method: 'HEAD', body: undefined }));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 200);
+  });
+
   it('caps a binary response at 10 MB after base64 encoding', async () => {
     allChecks();
     nock(VENDOR).post('/v1/jobs').reply(200, Buffer.alloc(8 * 1024 * 1024), { 'Content-Type': 'application/octet-stream' });
@@ -391,6 +408,14 @@ describe('POST /gateway/egress', () => {
       ['a bad method', withRequest({ method: 'TRACE' })],
       ['array headers', withRequest({ headers: [] })],
       ['non-string header', withRequest({ headers: { a: 1 } })],
+      ['null headers', withRequest({ headers: null })],
+      ...['a\r\nX-Evil: 1', 'a\nb', 'a\rb', 'a\0b'].map((value) => [
+        `the header value ${JSON.stringify(value)}`, withRequest({ headers: { accept: value } }),
+      ]),
+      ...['/.da', '/.da/', '/.da/x'].map((location) => [
+        `the reserved location ${location}`,
+        { ...BODY, scope: { ...BODY.scope, locations: [location] } },
+      ]),
       ['non-string body', withRequest({ body: 1 })],
       ['bad encoding', withRequest({ bodyEncoding: 'hex' })],
       ['bad base64', withRequest({ body: '***', bodyEncoding: 'base64' })],
@@ -535,6 +560,18 @@ describe('POST /gateway/egress', () => {
       const res = await egress(BODY);
       assert.equal(res.status, 409);
       assert.equal(res.body.error, 'secret-missing');
+    });
+
+    it('rejects a credential value that cannot be a header value without echoing it', async () => {
+      allChecks();
+      const kv = fakeKv({ 'cred:cred_a': { ...RECORD, value: 'bad-value\r\nX: 1' } });
+      const scope = nock(VENDOR).post('/v1/jobs').reply(200, 'ok');
+      const res = await egress(BODY, { kv });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'secret-invalid');
+      assert.ok(scope.isDone() === false);
+      assert.ok(!JSON.stringify(res.body).includes('bad-value'));
+      assert.ok(!log.info.firstCall.args[0].includes('bad-value'));
     });
 
     it('rejects a credential that is missing from the store or of another scope', async () => {
