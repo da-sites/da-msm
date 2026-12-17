@@ -391,7 +391,7 @@ src/
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
   gateway/            translation gateway under /gateway: index.js exports the route handlers,
                       connectors/ and credentials/ routes; shared/ CORS, JSON error shape,
-                      caller auth, backend write check, manifests
+                      caller auth, backend reads and write check, translation config, manifests
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
@@ -437,6 +437,11 @@ one hour. A stored record holds `org`, `site`, `connector`, `field`, `value` and
 (plus `expiresAt` once replaced), and no user identity. A request body over 64 KiB is rejected with
 `413`, and a `value` over 8 KiB with `400`. Ids must be credential ids (`cred_` plus base64url, at
 most 128 characters), and an api-key `value` may not contain line breaks.
+
+`GET /gateway/credential-health?org=&site=` reports, per connector and credential field in the site's own
+translation config, whether the id is `set`, `not-set`, or `invalid`. It never returns values or ids.
+A site that points at another site's config gets `{ "use": "<site>", "connectors": {} }`.
+Config files are read with the user's token and revalidated with their ETag when the backend sends one.
 
 ## Development
 

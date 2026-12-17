@@ -15,6 +15,8 @@ const DETECTION_TTL_MS = 60 * 60 * 1000;
 
 const helix6 = new Map();
 
+const sources = new Map();
+
 function backendError(message) {
   return new GatewayError(502, 'backend-error', message);
 }
@@ -49,6 +51,7 @@ export function isHelix6(env, org, site) {
 
 export function clearHelixCache() {
   helix6.clear();
+  sources.clear();
 }
 
 function checkStatus(res) {
@@ -101,4 +104,39 @@ export async function canWrite(env, token, org, site, path) {
     ? await helix6Actions(env, token, org, site, path)
     : await helix5Actions(env, token, org, site, path);
   return actions.includes('write');
+}
+
+export async function readSource(env, token, org, site, path) {
+  const url = await isHelix6(env, org, site)
+    ? `${env.AEM_API_ORIGIN}/${org}/sites/${site}/source${path}`
+    : `${env.ADMIN_ORIGIN}/source/${org}/${site}${path}`;
+  const cached = sources.get(url);
+  const headers = { Authorization: `Bearer ${token}` };
+  if (cached) {
+    headers['If-None-Match'] = cached.etag;
+  }
+  const res = await backendFetch(url, { headers });
+  checkStatus(res);
+  if (res.status === 304 && cached) {
+    return { status: 200, json: cached.json };
+  }
+  if (res.status === 403 || res.status === 404) {
+    return { status: res.status };
+  }
+  if (res.status !== 200) {
+    throw backendError(`source returned ${res.status}`);
+  }
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    throw backendError(`source ${path} is not valid JSON`);
+  }
+  const etag = res.headers.get('ETag');
+  if (etag) {
+    sources.set(url, { etag, json });
+  } else {
+    sources.delete(url);
+  }
+  return { status: 200, json };
 }
