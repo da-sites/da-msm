@@ -34,7 +34,7 @@ export function gatewayRoute(methods) {
     if (method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
-    const handler = methods[method];
+    const handler = Object.hasOwn(methods, method) && methods[method];
     if (!handler) {
       return errorResponse(405, 'method-not-allowed', `${method} is not allowed`, { Allow: allow });
     }

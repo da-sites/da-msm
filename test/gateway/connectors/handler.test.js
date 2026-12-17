@@ -62,4 +62,10 @@ describe('GET /gateway/connectors', () => {
       message: 'POST is not allowed',
     });
   });
+
+  it('rejects a method named like an inherited property', async () => {
+    const req = request('/gateway/connectors', { method: 'constructor' });
+    const res = await worker.fetch(req, env(), execCtx());
+    assert.equal(res.status, 405);
+  });
 });
