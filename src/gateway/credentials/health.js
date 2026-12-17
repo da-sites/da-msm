@@ -11,12 +11,16 @@
  */
 import { bearerToken } from '../shared/auth.js';
 import { isName, readTranslationConfig, rows } from '../shared/config.js';
+import { isCredentialId } from '../shared/ids.js';
 import { getManifest } from '../shared/manifests.js';
 import { GatewayError, gatewayRoute, json } from '../shared/response.js';
 
 async function fieldStatus(env, org, site, connector, field, id) {
   if (!id) {
     return 'not-set';
+  }
+  if (!isCredentialId(id)) {
+    return 'invalid';
   }
   const record = await env.CREDENTIALS.get(`cred:${id}`, 'json');
   const valid = record && record.org === org && record.site === site

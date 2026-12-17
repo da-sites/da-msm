@@ -92,6 +92,24 @@ describe('GET /gateway/credential-health', () => {
     });
   });
 
+  it('reports an id that is not a credential id as invalid without reading it', async () => {
+    config(200, sheet({
+      connectors: [{ id: 'sample' }],
+      credentials: [{ connector: 'sample', field: 'apiKey', id: `cred_${'a'.repeat(600)}` }],
+    }));
+    manifest();
+    const kv = {
+      get: () => {
+        throw new Error('key too long');
+      },
+    };
+    const res = await get('?org=o&site=s', kv);
+    assert.deepEqual((await res.json()).connectors.sample, {
+      apiKey: { status: 'invalid' },
+      region: { status: 'not-set' },
+    });
+  });
+
   it('reports a declared credential without a row as not set', async () => {
     config(200, sheet({
       connectors: [{ id: 'sample' }],
