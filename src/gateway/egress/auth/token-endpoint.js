@@ -131,6 +131,23 @@ export function readToken(text, pointers, previousRefresh) {
   };
 }
 
+/**
+ * Loads a token with `refresh(refreshToken)` when `previous` has a refresh token and `refresh` is
+ * set, and with `signIn()` otherwise or when the refresh fails before the deadline.
+ */
+export async function refreshOrSignIn(previous, refresh, signIn) {
+  if (previous?.refreshToken && refresh) {
+    try {
+      return await refresh(previous.refreshToken);
+    } catch (e) {
+      if (e.code === 'vendor-timeout') {
+        throw e;
+      }
+    }
+  }
+  return signIn();
+}
+
 function bearer(token) {
   return { Authorization: `Bearer ${token.accessToken}` };
 }

@@ -505,6 +505,129 @@ describe('POST /gateway/egress', () => {
     });
   });
 
+  describe('oauth-password', () => {
+    const LOGIN = 'https://login.sample.example.com';
+    const BASIC = `Basic ${Buffer.from('client-1:client-secret').toString('base64')}`;
+    const FORM = 'grant_type=password&username=user-1&password=pass-1';
+    const PASSWORD_MANIFEST = {
+      ...MANIFEST,
+      egressHosts: [...MANIFEST.egressHosts, 'login.sample.example.com'],
+      auth: {
+        profile: 'oauth-password',
+        tokenUrl: `${LOGIN}/oauth/token`,
+        credentials: [
+          { name: 'clientId', required: true },
+          { name: 'clientSecret', required: true },
+          { name: 'username', required: true },
+          { name: 'password', required: true },
+        ],
+      },
+    };
+    const HOST_MANIFEST = {
+      ...PASSWORD_MANIFEST,
+      egressHosts: ['*.transperfect.com'],
+      auth: { ...PASSWORD_MANIFEST.auth, tokenUrl: 'https://{{host}}/oauth/token' },
+    };
+    const PASSWORD_TRANSLATION = sheet({
+      connectors: [{ id: 'sample' }],
+      credentials: [
+        { connector: 'sample', field: 'clientId', id: 'cred_a' },
+        { connector: 'sample', field: 'clientSecret', id: 'cred_b' },
+        { connector: 'sample', field: 'username', id: 'cred_c' },
+        { connector: 'sample', field: 'password', id: 'cred_d' },
+      ],
+    });
+    const KV = {
+      'cred:cred_a': { ...RECORD, field: 'clientId', value: 'client-1' },
+      'cred:cred_b': { ...RECORD, field: 'clientSecret', value: 'client-secret' },
+      'cred:cred_c': { ...RECORD, field: 'username', value: 'user-1' },
+      'cred:cred_d': { ...RECORD, field: 'password', value: 'pass-1' },
+    };
+
+    function passwordChecks(body = PASSWORD_MANIFEST) {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, PASSWORD_TRANSLATION);
+      manifest(body);
+    }
+
+    function token(value, origin = LOGIN) {
+      nock(origin)
+        .matchHeader('authorization', BASIC)
+        .matchHeader('content-type', 'application/x-www-form-urlencoded')
+        .post('/oauth/token', FORM)
+        .reply(200, {
+          access_token: value, token_type: 'Bearer', expires_in: 3600, refresh_token: 'r1',
+        });
+    }
+
+    it('signs in, retries once with a new token when the vendor rejects a cached one', async () => {
+      passwordChecks();
+      token('t1');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1')
+        .post('/v1/jobs').reply(200, 'first', { 'content-type': 'text/plain' });
+      const first = await egress(BODY, { kv: fakeKv(KV) });
+      assert.equal(first.body.body, 'first');
+      ['client-secret', 'pass-1', 't1', 'r1'].forEach((value) => {
+        assert.ok(!JSON.stringify(first.body).includes(value));
+        assert.ok(!log.info.firstCall.args[0].includes(value));
+      });
+
+      passwordChecks();
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1').post('/v1/jobs').reply(401);
+      token('t2');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t2').post('/v1/jobs', { a: 1 }).reply(200, 'second', { 'content-type': 'text/plain' });
+      assert.equal((await egress(BODY, { kv: fakeKv(KV) })).body.body, 'second');
+    });
+
+    it('fails with vendor-sign-in-required when the vendor rejects the user', async () => {
+      passwordChecks();
+      nock(LOGIN).post('/oauth/token').reply(400, { error: 'invalid_grant' });
+      const res = await egress(BODY, { kv: fakeKv(KV) });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'vendor-sign-in-required');
+    });
+
+    it('signs in at the host of each request for a {{host}} token URL', async () => {
+      const call = async (host) => {
+        passwordChecks(HOST_MANIFEST);
+        const url = `https://${host}/rest/v0/projects`;
+        nock(`https://${host}`).matchHeader('authorization', (value) => value === `Bearer ${host}-token`)
+          .get('/rest/v0/projects').reply(200, host, { 'content-type': 'text/plain' });
+        return (await egress(withRequest({ url, method: 'GET', body: undefined }), { kv: fakeKv(KV) })).body.body;
+      };
+      token('gl2.transperfect.com-token', 'https://gl2.transperfect.com');
+      assert.equal(await call('gl2.transperfect.com'), 'gl2.transperfect.com');
+      token('gl3.transperfect.com-token', 'https://gl3.transperfect.com');
+      assert.equal(await call('gl3.transperfect.com'), 'gl3.transperfect.com');
+      assert.equal(await call('gl2.transperfect.com'), 'gl2.transperfect.com');
+      assert.deepEqual(nock.pendingMocks().filter((mock) => mock.includes('transperfect')), []);
+    });
+
+    it('denies a {{host}} token URL for a host outside egressHosts', async () => {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, PASSWORD_TRANSLATION);
+      manifest(HOST_MANIFEST);
+      const res = await egress(withRequest({ url: 'https://evil.example.com/x' }), { kv: fakeKv(KV) });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'egress-denied');
+    });
+
+    it('rejects a token URL with a credential placeholder', async () => {
+      passwordChecks({
+        ...HOST_MANIFEST,
+        auth: { ...HOST_MANIFEST.auth, tokenUrl: 'https://{{host}}/oauth/token?u={{username}}' },
+      });
+      const res = await egress(withRequest({ url: 'https://gl2.transperfect.com/x' }), { kv: fakeKv(KV) });
+      assert.equal(res.status, 501);
+      assert.equal(res.body.error, 'auth-profile-unsupported');
+      assert.ok(!JSON.stringify(res.body).includes('user-1'));
+    });
+  });
+
   it('returns a redirect to the connector without following it', async () => {
     allChecks();
     nock(VENDOR).post('/v1/jobs').reply(302, '', { Location: `${VENDOR}/v1/other` });

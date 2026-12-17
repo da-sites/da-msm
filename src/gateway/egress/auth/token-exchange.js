@@ -11,7 +11,8 @@
  */
 import { fill } from './templates.js';
 import {
-  bearerAuth, checkRefresh, checkSignIn, egressUrl, postToken, readToken, unsupported,
+  bearerAuth, checkRefresh, checkSignIn, egressUrl, postToken, readToken, refreshOrSignIn,
+  unsupported,
 } from './token-endpoint.js';
 
 function postJson(url, body, check, deadline) {
@@ -33,17 +34,10 @@ async function refresh(auth, egressHosts, refreshToken, deadline) {
   return readToken(text, auth.tokenResponse, refreshToken);
 }
 
-async function renew(auth, egressHosts, values, previous, deadline) {
-  if (previous?.refreshToken && auth.refresh) {
-    try {
-      return await refresh(auth, egressHosts, previous.refreshToken, deadline);
-    } catch (e) {
-      if (e.code === 'vendor-timeout') {
-        throw e;
-      }
-    }
-  }
-  return signIn(auth, egressHosts, values, deadline);
+function renew(auth, egressHosts, values, previous, deadline) {
+  const refreshWith = auth.refresh
+    && ((refreshToken) => refresh(auth, egressHosts, refreshToken, deadline));
+  return refreshOrSignIn(previous, refreshWith, () => signIn(auth, egressHosts, values, deadline));
 }
 
 /**
