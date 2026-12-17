@@ -17,7 +17,7 @@ const worker = {
   observability: {
     logs: {
       enabled: true,
-      invocationLogs: true,
+      invocationLogs: false,
     },
   },
 };
