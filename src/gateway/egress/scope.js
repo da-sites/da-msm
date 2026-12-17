@@ -10,7 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { canWrite, readSource } from '../shared/backend.js';
-import { readEffectiveConfig, rows, TRANSLATION_CONFIG } from '../shared/config.js';
+import { readEffectiveConfig, rows } from '../shared/config.js';
 import { getManifest } from '../shared/manifests.js';
 import { GatewayError } from '../shared/response.js';
 import { normalizePath } from './request.js';
@@ -41,12 +41,6 @@ export async function checkScope(env, token, org, site, locations) {
   const outside = locations.find((location) => !targets.has(location));
   if (outside) {
     throw denied('scope-invalid', `${outside} is not a target location of ${org}/${site}`);
-  }
-}
-
-export async function checkConfigWrite(env, token, org, site) {
-  if (!await canWrite(env, token, org, site, TRANSLATION_CONFIG)) {
-    throw denied('forbidden-config', `no write on ${TRANSLATION_CONFIG} of ${org}/${site}`);
   }
 }
 

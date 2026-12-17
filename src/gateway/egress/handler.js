@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { bearerToken } from '../shared/auth.js';
+import { checkConfigWrite } from '../shared/config.js';
 import { gatewayRoute, json } from '../shared/response.js';
 import { authHeaders } from './auth/index.js';
 import { resolveCredentials } from './auth/credentials.js';
@@ -18,7 +19,7 @@ import { isAllowedUrl } from './hosts.js';
 import { MAX_DEADLINE_MS, withDeadline } from './limits.js';
 import { parse, readBody } from './request.js';
 import {
-  checkConfigWrite, checkScope, checkWrite, denied, resolveConnector,
+  checkScope, checkWrite, denied, resolveConnector,
 } from './scope.js';
 
 async function run(env, token, req, deadline, audit) {

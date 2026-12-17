@@ -9,10 +9,16 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-import { readSource } from './backend.js';
+import { canWrite, readSource } from './backend.js';
 import { GatewayError } from './response.js';
 
 export const TRANSLATION_CONFIG = '/.da/loc/config/translation.json';
+
+export async function checkConfigWrite(env, token, org, site) {
+  if (!await canWrite(env, token, org, site, TRANSLATION_CONFIG)) {
+    throw new GatewayError(403, 'forbidden-config', `no write on ${TRANSLATION_CONFIG} of ${org}/${site}`);
+  }
+}
 
 export function isName(value) {
   return typeof value === 'string' && /^[a-z0-9][a-z0-9-_]*$/i.test(value);
