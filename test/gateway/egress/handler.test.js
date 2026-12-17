@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import nock from 'nock';
 import sinon from 'sinon';
 import { main } from '../../../src/index.js';
@@ -90,13 +91,16 @@ const BODY = {
 
 let log;
 
-async function egress(body, { kv = fakeKv({ 'cred:cred_a': RECORD }), headers } = {}) {
+async function egress(body, {
+  kv = fakeKv({ 'cred:cred_a': RECORD }), headers, platform,
+} = {}) {
   const req = new Request('https://worker.example/gateway/egress', {
     method: 'POST',
     headers: headers ?? { Authorization: 'Bearer tok' },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
-  const context = createContext(env({ CONNECTORS, CREDENTIALS: kv }), execCtx());
+  const vars = { CONNECTORS, CREDENTIALS: kv, PLATFORM_CREDENTIALS: platform };
+  const context = createContext(env(vars), execCtx());
   const res = await main(req, { ...context, log });
   return { status: res.status, body: await res.json(), headers: res.headers };
 }
@@ -502,6 +506,75 @@ describe('POST /gateway/egress', () => {
       const res = await egress(BODY, { kv: fakeKv(KV) });
       assert.equal(res.status, 409);
       assert.equal(res.body.error, 'vendor-sign-in-required');
+    });
+  });
+
+  describe('platform-credential', () => {
+    const PLATFORM_MANIFEST = {
+      ...MANIFEST,
+      auth: { profile: 'platform-credential' },
+    };
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const ENTRY = {
+      type: 'google-service-account',
+      scope: 'https://www.googleapis.com/auth/cloud-translation',
+      key: { client_email: 'gateway@project.iam.gserviceaccount.com', private_key: privateKey },
+    };
+    const PLATFORM = JSON.stringify({ sample: ENTRY });
+
+    function platformChecks() {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, sheet({ connectors: [{ id: 'sample' }] }));
+      manifest(PLATFORM_MANIFEST);
+    }
+
+    function token(value) {
+      nock('https://oauth2.googleapis.com', { badheaders: ['authorization'] })
+        .matchHeader('content-type', 'application/x-www-form-urlencoded')
+        .post('/token', (body) => body.grant_type === 'urn:ietf:params:oauth:grant-type:jwt-bearer'
+          && body.assertion.split('.').length === 3)
+        .reply(200, { access_token: value, token_type: 'Bearer', expires_in: 3600 });
+    }
+
+    it('signs in with the platform credential without credentials in the config', async () => {
+      platformChecks();
+      token('t1');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1')
+        .post('/v1/jobs', { a: 1 }).reply(200, 'first', { 'content-type': 'text/plain' });
+      const first = await egress(BODY, { kv: fakeKv(), platform: PLATFORM });
+      assert.equal(first.status, 200);
+      assert.equal(first.body.body, 'first');
+      assert.ok(!JSON.stringify(first.body).includes('PRIVATE KEY'));
+      assert.equal(JSON.parse(log.info.firstCall.args[0]).authProfile, 'platform-credential');
+
+      platformChecks();
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1').post('/v1/jobs').reply(401);
+      token('t2');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t2').post('/v1/jobs').reply(200, 'second', { 'content-type': 'text/plain' });
+      assert.equal((await egress(BODY, { kv: fakeKv(), platform: PLATFORM })).body.body, 'second');
+    });
+
+    it('denies a connector without a platform credential', async () => {
+      platformChecks();
+      const res = await egress(BODY, { platform: JSON.stringify({ other: ENTRY }) });
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'connector-not-allowed');
+      platformChecks();
+      assert.equal((await egress(BODY)).body.error, 'connector-not-allowed');
+    });
+
+    it('fails with auth-failed when Google rejects the platform credential', async () => {
+      platformChecks();
+      nock('https://oauth2.googleapis.com').post('/token').reply(400, { error: 'invalid_grant' });
+      const res = await egress(BODY, { platform: PLATFORM });
+      assert.equal(res.status, 502);
+      assert.equal(res.body.error, 'auth-failed');
     });
   });
 

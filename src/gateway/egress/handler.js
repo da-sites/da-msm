@@ -47,7 +47,8 @@ async function run(env, token, req, deadline, audit, keepAlive) {
   checkHeaders(req.headers, manifest.egressHeaders);
   const { values, ids } = await resolveCredentials(env, org, config, connector.id, manifest);
   const key = [org, config.site, connector.id, ...ids].join('/');
-  const auth = await authorize(manifest, values, key, deadline, keepAlive);
+  const platform = { connector: connector.id, secret: env.PLATFORM_CREDENTIALS };
+  const auth = await authorize(manifest, values, key, deadline, keepAlive, platform);
   const headers = outgoingHeaders(req.headers, auth.headers);
   const result = await forward(req, headers, deadline, auth.renew);
   return result ?? forward(req, outgoingHeaders(req.headers, await auth.renew()), deadline);

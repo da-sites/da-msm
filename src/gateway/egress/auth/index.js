@@ -12,24 +12,27 @@
 import { GatewayError } from '../../shared/response.js';
 import apiKeyHeader from './api-key-header.js';
 import oauthClientCredentials from './oauth-client-credentials.js';
+import platformCredential from './platform-credential.js';
 import tokenExchange from './token-exchange.js';
 
 const profiles = {
   'api-key-header': apiKeyHeader,
   'token-exchange': tokenExchange,
   'oauth-client-credentials': oauthClientCredentials,
+  'platform-credential': platformCredential,
 };
 
 /**
  * Returns the auth headers for a call, and a `renew` function when the vendor may reject a
- * cached token with a 401.
+ * cached token with a 401. `platform` holds the connector id and the `PLATFORM_CREDENTIALS`
+ * secret for the `platform-credential` profile.
  */
-export async function authorize(manifest, values, key, deadline, keepAlive) {
+export async function authorize(manifest, values, key, deadline, keepAlive, platform) {
   const profile = manifest.auth?.profile;
   if (!Object.hasOwn(profiles, profile ?? '')) {
     throw new GatewayError(501, 'auth-profile-unsupported', `auth profile ${profile} is not supported`);
   }
-  const auth = await profiles[profile](manifest, values, key, deadline, keepAlive);
+  const auth = await profiles[profile](manifest, values, key, deadline, keepAlive, platform);
   if (Object.values(auth.headers).some((value) => typeof value !== 'string' || !value)) {
     throw new GatewayError(409, 'secret-missing', 'a credential the auth profile needs is not set');
   }
