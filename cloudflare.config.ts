@@ -29,6 +29,8 @@ const previewConnectors = {
   },
 };
 
+const PREVIEW_CREDENTIALS = '9d9a460ac38643689d0de3b98c863f9a';
+
 export default defineConfig((ctx) => ({
   worker: {
     ...worker,
@@ -36,6 +38,9 @@ export default defineConfig((ctx) => ({
     env: {
       CONTENT_ORIGIN: bindings.text('https://content.da.live'),
       ADMIN_ORIGIN: bindings.text('https://admin.da.live'),
+      AEM_ADMIN_ORIGIN: bindings.text('https://admin.hlx.page'),
+      AEM_API_ORIGIN: bindings.text('https://api.aem.live'),
+      CREDENTIALS: ctx.isPreview ? bindings.kv({ id: PREVIEW_CREDENTIALS }) : bindings.kv(),
       MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
       RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
       MAX_INHERITANCE_DEPTH: bindings.text('6'),

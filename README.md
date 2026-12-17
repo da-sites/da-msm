@@ -378,6 +378,8 @@ Optional tuning vars (positive integers; invalid or missing values fall back to 
 
 `CONNECTORS` (JSON) is the hand-maintained allow list of translation connectors that the gateway serves, as `{ [id]: { version, integrity } }`. Production starts empty. Previews list the `sample` connector from [adobe/aem-translation-connectors](https://github.com/adobe/aem-translation-connectors). Copy `version` and `integrity` from the connector's published `dist/connector.json`.
 
+The gateway also uses `AEM_ADMIN_ORIGIN` (Helix 5/6 detection), `AEM_API_ORIGIN` (Helix 6 permissions), and the `CREDENTIALS` KV namespace (credential store). The KV binding has no id in production, so the first deploy creates the namespace. Previews do not create one, so all previews share the `da-msm-preview-credentials` namespace, bound by id.
+
 ## Code Layout
 
 ```
@@ -388,7 +390,8 @@ src/
                       locale placeholders and links
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
   gateway/            translation gateway under /gateway: index.js exports the route handlers,
-                      connectors/ route, shared/ CORS and JSON error shape
+                      connectors/ and credentials/ routes; shared/ CORS, JSON error shape,
+                      caller auth, backend write check, manifests
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
@@ -408,8 +411,32 @@ rejects unlisted methods with `405`, and adds CORS headers. Gateway errors use o
 ### Translation gateway
 
 `GET /gateway/connectors` returns the `CONNECTORS` allow list as `{ "connectors": { [id]: { version, integrity } } }`.
-It is public and cached for 5 minutes. Browsers load each connector's manifest and entry from
-jsDelivr at that exact version.
+It is public and cached for 5 minutes. Browsers load each connector's `connector.js` from
+jsDelivr at that exact version and verify it against `integrity`.
+
+The gateway reads each connector's manifest from `src/gateway/manifests/`, never from the network.
+`getManifest` returns the bundled `{id}@{version}.json` only if its `integrity` and `version` match
+the `CONNECTORS` entry, and fails with `502 backend-error` otherwise.
+
+To add or bump a connector:
+
+1. Build it at a pinned commit of `adobe/aem-translation-connectors` (`npm ci`, then `npm run build -w connectors/{id}`).
+2. Copy `connectors/{id}/dist/connector.json` to `src/gateway/manifests/{id}@{version}.json`.
+3. Write `{id}@{version}.source.json` next to it with `repository`, the full `commit` and the `path` of the built file.
+4. Import the manifest in `src/gateway/manifests/index.js`.
+5. Add `{ version, integrity }` to `CONNECTORS` in `cloudflare.config.ts`.
+
+This is temporary. Once the connector packages are published to npm, `src/gateway/manifests/index.js`
+imports the npm packages instead and the vendored files go away.
+
+`POST /gateway/credentials` stores a vendor credential and returns an opaque id. `DELETE /gateway/credentials/{id}?org=&site=`
+deletes one. Both need the user's IMS token and write on the site's `/.da/loc/config/translation.json`.
+The gateway does not verify the token itself: the write check calls DA (Helix 5) or AEM (Helix 6) with
+it, and a backend `401` becomes `401 unauthenticated`. A record replaced with `replaces` expires after
+one hour. A stored record holds `org`, `site`, `connector`, `field`, `value` and `createdAt`
+(plus `expiresAt` once replaced), and no user identity. A request body over 64 KiB is rejected with
+`413`, and a `value` over 8 KiB with `400`. Ids must be credential ids (`cred_` plus base64url, at
+most 128 characters), and an api-key `value` may not contain line breaks.
 
 ## Development
 

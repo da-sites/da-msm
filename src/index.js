@@ -12,7 +12,7 @@
 import { Router } from './router/Router.js';
 import contentHandler from './content/handler.js';
 import localizeHandler from './localize/handler.js';
-import { connectors } from './gateway/index.js';
+import { connectors, credential, credentials } from './gateway/index.js';
 import { createContext } from './support/context.js';
 import catchAll from './wrappers/catch-all.js';
 
@@ -24,6 +24,8 @@ import catchAll from './wrappers/catch-all.js';
 export const router = new Router()
   .add('/localize/:org/:site/*', localizeHandler)
   .add('/gateway/connectors', connectors)
+  .add('/gateway/credentials', credentials)
+  .add('/gateway/credentials/:id', credential)
   .add('/:org/:site/*', contentHandler);
 
 /**
