@@ -14,9 +14,14 @@ import {
   MAX_BODY, readLimited, timeout, tooLarge,
 } from './limits.js';
 
-const STRIPPED_REQUEST_HEADERS = [
+const DEFAULT_REQUEST_HEADERS = [
+  'accept', 'accept-language', 'content-type', 'if-match', 'if-none-match', 'if-modified-since',
+];
+
+const FORBIDDEN_REQUEST_HEADERS = [
   'authorization', 'proxy-authorization', 'cookie', 'host', 'content-length',
   'connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade',
+  'forwarded', 'from', 'user-agent', 'x-real-ip', 'true-client-ip',
 ];
 
 const STRIPPED_RESPONSE_HEADERS = [
@@ -38,12 +43,26 @@ function isText(contentType) {
     || type === 'application/javascript' || type === 'application/x-www-form-urlencoded';
 }
 
+function isForbidden(name) {
+  return FORBIDDEN_REQUEST_HEADERS.includes(name)
+    || name.startsWith('x-forwarded-') || name.startsWith('cf-');
+}
+
+export function checkHeaders(headers, extra) {
+  const added = Array.isArray(extra)
+    ? extra.filter((n) => typeof n === 'string').map((n) => n.toLowerCase()).filter((n) => !isForbidden(n))
+    : [];
+  const allowed = [...DEFAULT_REQUEST_HEADERS, ...added];
+  const name = Object.keys(headers).find((n) => !allowed.includes(n.toLowerCase()));
+  if (name) {
+    throw new GatewayError(400, 'header-not-allowed', `${name} is not an allowed request header`);
+  }
+}
+
 export function outgoingHeaders(headers, auth) {
   const out = new Headers();
   for (const [name, value] of Object.entries(headers)) {
-    if (!STRIPPED_REQUEST_HEADERS.includes(name.toLowerCase())) {
-      out.set(name, value);
-    }
+    out.set(name, value);
   }
   for (const [name, value] of Object.entries(auth)) {
     out.set(name, value);

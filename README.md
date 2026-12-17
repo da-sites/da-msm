@@ -447,7 +447,11 @@ Config files are read with the user's token and revalidated with their ETag when
 `POST /gateway/egress` is the only path from a connector to its vendor. On every call it checks, in order:
 write on every `scope.locations` path, that each is a target location in `locations.json`, that the
 effective translation config and `CONNECTORS` both list the connector, and that the URL host is in the
-manifest's `egressHosts`. It then adds the credentials with the manifest's auth profile (only
+manifest's `egressHosts`. Only `Accept`, `Accept-Language`, `Content-Type`, `If-Match`,
+`If-None-Match`, and `If-Modified-Since` are forwarded as request headers; any other header in the
+call fails with `400 header-not-allowed`, unless the manifest lists it in `egressHeaders`
+(names such as `Authorization`, `Cookie`, `User-Agent`, `X-Forwarded-*`, and `CF-*` are never
+allowed). It then adds the credentials with the manifest's auth profile (only
 `api-key-header` so far) and forwards the call. The gateway does not follow redirects: a `3xx` goes
 back to the connector, which can send a new egress call to the `Location`. Single-label and reserved
 host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain

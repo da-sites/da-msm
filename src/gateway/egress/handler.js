@@ -13,15 +13,13 @@ import { bearerToken } from '../shared/auth.js';
 import { gatewayRoute, json } from '../shared/response.js';
 import { authHeaders } from './auth/index.js';
 import { resolveCredentials } from './auth/credentials.js';
-import { forward, outgoingHeaders } from './forward.js';
+import { checkHeaders, forward, outgoingHeaders } from './forward.js';
 import { isAllowedUrl } from './hosts.js';
 import { MAX_DEADLINE_MS, withDeadline } from './limits.js';
 import { parse, readBody } from './request.js';
 import {
   checkScope, checkWrite, denied, resolveConnector,
 } from './scope.js';
-
-const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,40})?$/;
 
 async function run(env, token, req, deadline, audit) {
   const {
@@ -30,10 +28,14 @@ async function run(env, token, req, deadline, audit) {
   await checkWrite(env, token, org, site, locations);
   await checkScope(env, token, org, site, locations);
   const { config, manifest } = await resolveConnector(env, token, org, site, connector.id);
-  Object.assign(audit, { configSite: config.site, authProfile: manifest.auth.profile });
+  Object.assign(audit, {
+    configSite: config.site, version: manifest.version, authProfile: manifest.auth.profile,
+  });
   if (!isAllowedUrl(req.url, manifest.egressHosts)) {
     throw denied('egress-denied', `${req.url.host} is not an egress host of ${connector.id}`);
   }
+  Object.assign(audit, { vendorHost: req.url.host });
+  checkHeaders(req.headers, manifest.egressHeaders);
   const values = await resolveCredentials(env, org, config, connector.id, manifest);
   const headers = outgoingHeaders(req.headers, authHeaders(manifest.auth, values));
   return forward(req, headers, deadline);
@@ -47,9 +49,7 @@ async function egress({ env }, { request, audit }) {
     org: req.org,
     site: req.site,
     connector: req.connector.id,
-    version: VERSION.test(req.connector.version) ? req.connector.version : null,
     vendorMethod: req.method,
-    vendorHost: req.url.host,
   });
   if (!req.locations.length) {
     throw denied('scope-required', 'scope.locations is empty');

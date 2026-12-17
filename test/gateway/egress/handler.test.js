@@ -24,6 +24,7 @@ const MANIFEST = {
   version: '1.0.0',
   integrity: 'sha384-abc',
   egressHosts: ['api.sample.example.com', '*.cdn.sample.example.com'],
+  egressHeaders: ['X-Vendor-Trace', 'x-forwarded-for', 7],
   auth: {
     profile: 'api-key-header',
     header: 'x-api-key',
@@ -82,9 +83,7 @@ const BODY = {
   request: {
     url: `${VENDOR}/v1/jobs`,
     method: 'POST',
-    headers: {
-      'content-type': 'application/json', authorization: 'Bearer stolen', cookie: 'a=b', 'x-trace': '1',
-    },
+    headers: { 'content-type': 'application/json', 'x-vendor-trace': '1' },
     body: '{"a":1}',
   },
 };
@@ -119,8 +118,9 @@ describe('POST /gateway/egress', () => {
   it('forwards the request with credentials and returns the vendor response', async () => {
     allChecks();
     nock(VENDOR, { badheaders: ['authorization', 'cookie'] })
+      .matchHeader('content-type', 'application/json')
       .matchHeader('x-api-key', 'secret-key')
-      .matchHeader('x-trace', '1')
+      .matchHeader('x-vendor-trace', '1')
       .post('/v1/jobs', { a: 1 })
       .reply(201, { id: 'job1' }, { 'Content-Type': 'application/json', 'Set-Cookie': 'x=y', 'X-Req': 'r' });
     const res = await egress(BODY);
@@ -154,7 +154,7 @@ describe('POST /gateway/egress', () => {
       assert.equal(record.site, 's');
       assert.equal(record.configSite, 's');
       assert.equal(record.connector, 'sample');
-      assert.equal(record.version, '0.9.0');
+      assert.equal(record.version, '1.0.0');
       assert.equal(record.vendorMethod, 'POST');
       assert.equal(record.vendorHost, 'api.sample.example.com');
       assert.equal(record.vendorStatus, 201);
@@ -174,17 +174,31 @@ describe('POST /gateway/egress', () => {
       assert.equal(record.org, 'o');
       assert.equal(record.site, 's');
       assert.equal(record.connector, 'sample');
-      assert.equal(record.vendorHost, 'evil.example.com');
+      assert.equal(record.vendorHost, undefined);
       assert.equal(record.vendorStatus, undefined);
     });
 
-    it('drops a connector version that is not a plain version', async () => {
+    it('does not log a caller version or an unchecked host', async () => {
       allChecks();
-      const version = '/private/doc?key=MARKER';
-      await egress({ ...BODY, connector: { id: 'sample', version } });
+      await egress({
+        ...withRequest({ url: 'https://192.0.2.10/x' }),
+        connector: { id: 'sample', version: '1.0.0-MARKER' },
+      });
       const line = log.info.firstCall.args[0];
-      assert.equal(audit().version, null);
+      assert.equal(audit().error, 'egress-denied');
       assert.ok(!line.includes('MARKER'));
+      assert.ok(!line.includes('192.0.2.10'));
+    });
+
+    it('logs no version or host when a check fails before the host check', async () => {
+      ping('s');
+      nock(ADMIN_ORIGIN).head('/source/o/s/fr')
+        .reply(403, '', { 'x-da-actions': '/o/s/fr=read' });
+      await egress(withRequest({ url: 'https://192.0.2.10/x' }));
+      const record = audit();
+      assert.equal(record.error, 'forbidden-target');
+      assert.equal(record.version, undefined);
+      assert.equal(record.vendorHost, undefined);
     });
 
     it('logs a request that fails before parsing without org or site', async () => {
@@ -459,6 +473,45 @@ describe('POST /gateway/egress', () => {
       const res = await egress(withRequest({ url: 'https://evil.example.com/' }));
       assert.equal(res.status, 403);
       assert.equal(res.body.error, 'egress-denied');
+    });
+
+    it('forwards default and manifest headers in any case', async () => {
+      allChecks();
+      nock(VENDOR, { badheaders: ['x-forwarded-for'] })
+        .matchHeader('accept', 'text/plain')
+        .matchHeader('x-vendor-trace', 't')
+        .post('/v1/jobs')
+        .reply(200, 'ok');
+      const res = await egress(withRequest({
+        headers: { Accept: 'text/plain', 'Content-Type': 'text/plain', 'X-VENDOR-Trace': 't' },
+      }));
+      assert.equal(res.body.status, 200);
+    });
+
+    ['authorization', 'Cookie', 'x-forwarded-for', 'cf-connecting-ip', 'user-agent', 'x-other'].forEach((name) => {
+      it(`rejects the request header ${name} before reading credentials`, async () => {
+        allChecks();
+        const kv = fakeKv({ 'cred:cred_a': RECORD });
+        const get = sinon.spy(kv, 'get');
+        const vendor = nock(VENDOR).post('/v1/jobs').reply(200);
+        const res = await egress(withRequest({ headers: { [name]: 'Bearer stolen' } }), { kv });
+        assert.equal(res.status, 400);
+        assert.equal(res.body.error, 'header-not-allowed');
+        assert.equal(res.body.message, `${name} is not an allowed request header`);
+        assert.equal(get.called, false);
+        assert.equal(vendor.isDone(), false);
+      });
+    });
+
+    it('ignores a manifest egressHeaders value that is not an array', async () => {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, TRANSLATION);
+      manifest({ ...MANIFEST, egressHeaders: 'x-vendor-trace' });
+      const res = await egress(BODY);
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error, 'header-not-allowed');
     });
 
     it('ignores a wildcard that covers a public suffix', async () => {
