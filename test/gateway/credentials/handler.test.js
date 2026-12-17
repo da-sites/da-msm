@@ -146,10 +146,32 @@ describe('POST /gateway/credentials', () => {
     assert.equal(kv.puts.length, 0);
   });
 
-  it('rejects a body over the size limit announced by content-length', async () => {
+  it('rejects a body that streams past the size limit', async () => {
     const kv = fakeKv();
     const big = JSON.stringify({ ...BODY, value: 'a'.repeat(65 * 1024) });
     await assertError(await post(big, kv), 413, 'payload-too-large');
+    assert.equal(kv.puts.length, 0);
+  });
+
+  it('rejects a replaces that is not a credential id', async () => {
+    const kv = fakeKv();
+    const replaces = ['cred_a/b', 'cred_a b', 'a', 'cred_', `cred_${'a'.repeat(124)}`];
+    const responses = await Promise.all(replaces.map((id) => post({ ...BODY, replaces: id }, kv)));
+    await Promise.all(responses.map((res) => assertError(res, 400, 'invalid-request')));
+    assert.equal(kv.puts.length, 0);
+  });
+
+  it('rejects a value that is not a valid header value', async () => {
+    const kv = fakeKv();
+    const values = ['a\nb', 'a\rb', 'a\0b'];
+    values.forEach(() => writable());
+    const responses = await Promise.all(values.map((value) => post({ ...BODY, value }, kv)));
+    const texts = await Promise.all(responses.map((res) => res.text()));
+    responses.forEach((res) => assert.equal(res.status, 400));
+    texts.forEach((text, i) => {
+      assert.equal(JSON.parse(text).error, 'invalid-request');
+      assert.ok(!text.includes(values[i]));
+    });
     assert.equal(kv.puts.length, 0);
   });
 
@@ -252,9 +274,12 @@ describe('DELETE /gateway/credentials/{id}', () => {
     await assertError(await del('cred_a', '?org=o', fakeKv()), 400, 'invalid-request');
   });
 
-  it('rejects an id over the length limit', async () => {
+  it('rejects an id that is not a credential id', async () => {
     const kv = fakeKv();
-    await assertError(await del('c'.repeat(129), '?org=o&site=s', kv), 400, 'invalid-request');
+    await assertError(await del(`cred_${'c'.repeat(124)}`, '?org=o&site=s', kv), 400, 'invalid-request');
+    await assertError(await del('cred_a%2Fb', '?org=o&site=s', kv), 400, 'invalid-request');
+    await assertError(await del('cred_a%20b', '?org=o&site=s', kv), 400, 'invalid-request');
+    await assertError(await del('abc', '?org=o&site=s', kv), 400, 'invalid-request');
   });
 
   it('requires write on the translation config', async () => {

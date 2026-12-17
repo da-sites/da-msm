@@ -11,6 +11,7 @@
  */
 import { bearerToken } from '../shared/auth.js';
 import { canWrite } from '../shared/backend.js';
+import { isCredentialId } from '../shared/ids.js';
 import { getManifest } from '../shared/manifests.js';
 import {
   GatewayError, gatewayRoute, json, noContent,
@@ -20,7 +21,6 @@ const CONFIG_PATH = '/.da/loc/config/translation.json';
 const REPLACED_TTL_SECONDS = 60 * 60;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_VALUE_BYTES = 8 * 1024;
-const MAX_ID_LENGTH = 128;
 
 function invalid(message) {
   return new GatewayError(400, 'invalid-request', message);
@@ -87,13 +87,10 @@ async function create({ env }, { request }) {
   if (!isName(connector) || typeof field !== 'string' || typeof value !== 'string' || !value) {
     throw invalid('connector, field, and value are required');
   }
-  if (replaces !== undefined && typeof replaces !== 'string') {
-    throw invalid('replaces must be a credential id');
-  }
   if (new TextEncoder().encode(value).length > MAX_VALUE_BYTES) {
     throw invalid(`value exceeds ${MAX_VALUE_BYTES} bytes`);
   }
-  if (replaces !== undefined && replaces.length > MAX_ID_LENGTH) {
+  if (replaces !== undefined && !isCredentialId(replaces)) {
     throw invalid('replaces must be a credential id');
   }
   await checkWrite(env, token, org, site);
@@ -104,6 +101,10 @@ async function create({ env }, { request }) {
   }
   if (!manifest.auth?.credentials?.some((c) => c.name === field)) {
     throw invalid(`connector ${connector} declares no credential ${field}`);
+  }
+
+  if (manifest.auth.profile === 'api-key-header' && /[\r\n\0]/.test(value)) {
+    throw invalid('value is not a valid header value');
   }
 
   let old;
@@ -143,7 +144,7 @@ async function remove({ env }, { request, id }) {
   if (!isName(org) || !isName(site)) {
     throw invalid('org and site are required');
   }
-  if (id.length > MAX_ID_LENGTH) {
+  if (!isCredentialId(id)) {
     throw invalid('id must be a credential id');
   }
   await checkWrite(env, token, org, site);
