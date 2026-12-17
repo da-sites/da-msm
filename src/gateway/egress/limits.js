@@ -23,35 +23,6 @@ export function tooLarge(what) {
   return new GatewayError(413, 'payload-too-large', `${what} is larger than 10 MB`);
 }
 
-export async function readLimited(stream, limit, what) {
-  const chunks = [];
-  let size = 0;
-  const reader = stream?.getReader();
-  const pump = async () => {
-    const { done, value } = await reader.read();
-    if (done) {
-      return;
-    }
-    size += value.length;
-    if (size > limit) {
-      reader.cancel().catch(() => {});
-      throw tooLarge(what);
-    }
-    chunks.push(value);
-    await pump();
-  };
-  if (reader) {
-    await pump();
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return bytes;
-}
-
 export async function withDeadline(promise, deadline) {
   let timer;
   const expired = new Promise((_, reject) => {

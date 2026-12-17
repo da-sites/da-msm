@@ -10,9 +10,8 @@
  * governing permissions and limitations under the License.
  */
 import { GatewayError } from '../shared/response.js';
-import {
-  MAX_BODY, readLimited, timeout, tooLarge,
-} from './limits.js';
+import { readLimited } from '../shared/streams.js';
+import { MAX_BODY, timeout, tooLarge } from './limits.js';
 
 const DEFAULT_REQUEST_HEADERS = [
   'accept', 'accept-language', 'content-type', 'if-match', 'if-none-match', 'if-modified-since',
@@ -81,7 +80,7 @@ async function respond(res, method) {
       headers[name] = value;
     }
   }
-  const bytes = await readLimited(res.body, MAX_BODY, 'vendor response');
+  const bytes = await readLimited(res.body, MAX_BODY, () => tooLarge('vendor response'));
   const text = isText(res.headers.get('Content-Type'));
   const body = text ? new TextDecoder().decode(bytes) : encodeBase64(bytes);
   const size = text ? new TextEncoder().encode(body).length : body.length;
@@ -93,7 +92,7 @@ async function respond(res, method) {
   };
 }
 
-export async function forward(req, headers, deadline) {
+export async function forward(req, headers, deadline, renew) {
   const remaining = deadline - Date.now();
   if (remaining <= 0) {
     throw timeout();
@@ -103,6 +102,10 @@ export async function forward(req, headers, deadline) {
     const res = await fetch(req.url, {
       method: req.method, headers, body: req.body, redirect: 'manual', signal,
     });
+    if (res.status === 401 && renew) {
+      res.body?.cancel().catch(() => {});
+      return null;
+    }
     return await respond(res, req.method);
   } catch (e) {
     if (e instanceof GatewayError) {

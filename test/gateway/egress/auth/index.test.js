@@ -10,18 +10,20 @@
  * governing permissions and limitations under the License.
  */
 import assert from 'node:assert/strict';
-import { authHeaders } from '../../../../src/gateway/egress/auth/index.js';
+import { authorize } from '../../../../src/gateway/egress/auth/index.js';
 
 describe('gateway auth profiles', () => {
-  it('applies api-key-header', () => {
-    const auth = { profile: 'api-key-header', header: 'x-api-key', credentials: [{ name: 'apiKey' }] };
-    assert.deepEqual(authHeaders(auth, { apiKey: 'k' }), { 'x-api-key': 'k' });
-    assert.throws(() => authHeaders(auth, {}), { status: 409, code: 'secret-missing' });
+  it('applies api-key-header', async () => {
+    const manifest = { auth: { profile: 'api-key-header', header: 'x-api-key', credentials: [{ name: 'apiKey' }] } };
+    assert.deepEqual(await authorize(manifest, { apiKey: 'k' }), { headers: { 'x-api-key': 'k' }, renew: null });
+    await assert.rejects(authorize(manifest, {}), { status: 409, code: 'secret-missing' });
   });
 
-  it('rejects profiles that are not built', () => {
-    for (const auth of [{ profile: 'basic' }, { profile: 'toString' }, {}, undefined]) {
-      assert.throws(() => authHeaders(auth, {}), { status: 501, code: 'auth-profile-unsupported' });
-    }
+  it('rejects profiles that are not built', async () => {
+    const cases = [{ profile: 'basic' }, { profile: 'toString' }, {}, undefined];
+    await Promise.all(cases.map((auth) => assert.rejects(
+      authorize({ auth }, {}),
+      { status: 501, code: 'auth-profile-unsupported' },
+    )));
   });
 });

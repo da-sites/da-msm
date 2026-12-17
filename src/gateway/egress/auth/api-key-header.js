@@ -11,11 +11,11 @@
  */
 import { GatewayError } from '../../shared/response.js';
 
-export default function apiKeyHeader(auth, values) {
+export default async function apiKeyHeader({ auth }, values) {
   const { name } = auth.credentials?.[0] ?? {};
   const value = values[name];
   if (/[\r\n\0]/.test(value)) {
     throw new GatewayError(409, 'secret-invalid', `credential ${name} is not valid`);
   }
-  return { [auth.header]: value };
+  return { headers: { [auth.header]: value }, renew: null };
 }

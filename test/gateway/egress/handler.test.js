@@ -265,6 +265,183 @@ describe('POST /gateway/egress', () => {
     assert.equal(res.body.status, 200);
   });
 
+  describe('token-exchange', () => {
+    const TOKEN_MANIFEST = {
+      ...MANIFEST,
+      auth: {
+        profile: 'token-exchange',
+        tokenUrl: `${VENDOR}/auth`,
+        credentials: [{ name: 'apiKey', required: true }],
+        tokenRequest: { body: { key: '{{apiKey}}' } },
+        tokenResponse: { accessToken: '/token', expiresIn: '/expires' },
+      },
+    };
+
+    function tokenChecks() {
+      ping('s');
+      writable('/fr');
+      source('s', 'locations.json', 200, LOCATIONS);
+      source('s', 'translation.json', 200, TRANSLATION);
+      manifest(TOKEN_MANIFEST);
+    }
+
+    function token(value) {
+      nock(VENDOR).post('/auth', { key: 'secret-key' }).reply(200, { token: value, expires: 3600 });
+    }
+
+    it('signs in, retries once with a new token when the vendor rejects a cached one', async () => {
+      tokenChecks();
+      token('t1');
+      nock(VENDOR, { badheaders: ['x-api-key'] }).matchHeader('authorization', 'Bearer t1')
+        .post('/v1/jobs').reply(200, 'first', { 'content-type': 'text/plain' });
+      assert.equal((await egress(BODY)).body.body, 'first');
+
+      tokenChecks();
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1').post('/v1/jobs').reply(401);
+      token('t2');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t2').post('/v1/jobs', { a: 1 }).reply(200, 'second', { 'content-type': 'text/plain' });
+      assert.equal((await egress(BODY)).body.body, 'second');
+    });
+
+    it('retries without reading an oversized or stalled 401 body', async () => {
+      tokenChecks();
+      token('t1');
+      nock(VENDOR).post('/v1/jobs').reply(200, 'first', { 'content-type': 'text/plain' });
+      await egress(BODY);
+
+      tokenChecks();
+      nock(VENDOR).matchHeader('authorization', 'Bearer t1').post('/v1/jobs')
+        .reply(401, 'x', { 'Content-Length': String(11 * 1024 * 1024) });
+      token('t2');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t2').post('/v1/jobs')
+        .reply(200, 'second', { 'content-type': 'text/plain' });
+      assert.equal((await egress(BODY)).body.body, 'second');
+
+      tokenChecks();
+      const realFetch = globalThis.fetch;
+      sinon.stub(globalThis, 'fetch').callsFake((url, opts) => {
+        if (String(url) === `${VENDOR}/v1/jobs` && opts.headers.get('authorization') === 'Bearer t2') {
+          return Promise.resolve(new Response(new ReadableStream({ start() {} }), { status: 401 }));
+        }
+        return realFetch(url, opts);
+      });
+      token('t3');
+      nock(VENDOR).matchHeader('authorization', 'Bearer t3').post('/v1/jobs')
+        .reply(200, 'third', { 'content-type': 'text/plain' });
+      assert.equal((await egress({ ...BODY, deadlineMs: 2000 })).body.body, 'third');
+    });
+
+    it('returns a 401 for a new token without retrying', async () => {
+      tokenChecks();
+      token('t1');
+      nock(VENDOR).post('/v1/jobs').reply(401, 'no');
+      const res = await egress(BODY);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.status, 401);
+      assert.ok(nock.isDone());
+    });
+
+    function siteChecks(site, translation, base) {
+      ping(site, ...(base ? [base] : []));
+      nock(ADMIN_ORIGIN).head(`/source/o/${site}/fr`)
+        .reply(200, '', { 'x-da-actions': `/o/${site}/fr=read,write` });
+      source(site, 'locations.json', 200, LOCATIONS);
+      source(site, 'translation.json', 200, translation);
+      if (base) {
+        source(base, 'translation.json', 200, TRANSLATION);
+      }
+      manifest(TOKEN_MANIFEST);
+    }
+
+    function credentials(id) {
+      return sheet({
+        connectors: [{ id: 'sample' }],
+        credentials: [{ connector: 'sample', field: 'apiKey', id }],
+      });
+    }
+
+    function forSite(site) {
+      return { ...BODY, scope: { ...BODY.scope, site } };
+    }
+
+    function tokenFor(apiKey, value) {
+      nock(VENDOR).post('/auth', { key: apiKey }).reply(200, { token: value, expires: 3600 });
+    }
+
+    function vendor(value) {
+      nock(VENDOR).matchHeader('authorization', `Bearer ${value}`).post('/v1/jobs')
+        .reply(200, value, { 'content-type': 'text/plain' });
+    }
+
+    function vendorPending() {
+      return nock.pendingMocks().filter((mock) => mock.includes(VENDOR));
+    }
+
+    async function call(site, kv) {
+      return (await egress(forSite(site), { kv })).body.body;
+    }
+
+    it('signs in separately for two config sites of the same connector', async () => {
+      const kv = fakeKv({
+        'cred:cred_a': { ...RECORD, site: 's' },
+        'cred:cred_b': { ...RECORD, site: 's2', value: 'other-key' },
+      });
+      siteChecks('s', credentials('cred_a'));
+      tokenFor('secret-key', 't1');
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+
+      siteChecks('s2', credentials('cred_b'));
+      tokenFor('other-key', 't2');
+      vendor('t2');
+      assert.equal(await call('s2', kv), 't2');
+
+      siteChecks('s', credentials('cred_a'));
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+      assert.deepEqual(vendorPending(), []);
+    });
+
+    it('signs in again when the credential id changes', async () => {
+      const kv = fakeKv({
+        'cred:cred_a': RECORD,
+        'cred:cred_b': { ...RECORD, value: 'rotated-key' },
+      });
+      siteChecks('s', credentials('cred_a'));
+      tokenFor('secret-key', 't1');
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+
+      siteChecks('s', credentials('cred_b'));
+      tokenFor('rotated-key', 't2');
+      vendor('t2');
+      assert.equal(await call('s', kv), 't2');
+      assert.deepEqual(vendorPending(), []);
+    });
+
+    it('shares one token between request sites that use the same config site', async () => {
+      const kv = fakeKv({ 'cred:cred_a': { ...RECORD, site: 'base' } });
+      const use = sheet({ use: [{ site: 'base' }] });
+      siteChecks('s', use, 'base');
+      tokenFor('secret-key', 't1');
+      vendor('t1');
+      assert.equal(await call('s', kv), 't1');
+
+      siteChecks('s2', use, 'base');
+      vendor('t1');
+      assert.equal(await call('s2', kv), 't1');
+      assert.deepEqual(vendorPending(), []);
+    });
+
+    it('fails with vendor-sign-in-required when the vendor rejects the credentials', async () => {
+      tokenChecks();
+      nock(VENDOR).post('/auth').reply(403);
+      const res = await egress(BODY);
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'vendor-sign-in-required');
+    });
+  });
+
   it('returns a redirect to the connector without following it', async () => {
     allChecks();
     nock(VENDOR).post('/v1/jobs').reply(302, '', { Location: `${VENDOR}/v1/other` });
