@@ -442,6 +442,30 @@ describe('POST /gateway/egress', () => {
     });
   });
 
+  it('forwards a basic auth request', async () => {
+    ping('s');
+    writable('/fr');
+    source('s', 'locations.json', 200, LOCATIONS);
+    source('s', 'translation.json', 200, sheet({
+      connectors: [{ id: 'sample' }],
+      credentials: [
+        { connector: 'sample', field: 'user', id: 'cred_u' },
+        { connector: 'sample', field: 'password', id: 'cred_p' },
+      ],
+    }));
+    manifest({
+      ...MANIFEST,
+      auth: { profile: 'basic', credentials: [{ name: 'user', required: true }, { name: 'password', required: true }] },
+    });
+    const kv = fakeKv({
+      'cred:cred_u': { ...RECORD, field: 'user', value: 'key' },
+      'cred:cred_p': { ...RECORD, field: 'password', value: 'key' },
+    });
+    nock(VENDOR).matchHeader('authorization', 'Basic a2V5OmtleQ==').post('/v1/jobs').reply(201, {});
+    const res = await egress(BODY, { kv });
+    assert.equal(res.body.status, 201);
+  });
+
   it('returns a redirect to the connector without following it', async () => {
     allChecks();
     nock(VENDOR).post('/v1/jobs').reply(302, '', { Location: `${VENDOR}/v1/other` });
@@ -859,7 +883,7 @@ describe('POST /gateway/egress', () => {
       writable('/fr');
       source('s', 'locations.json', 200, LOCATIONS);
       source('s', 'translation.json', 200, TRANSLATION);
-      manifest({ ...MANIFEST, auth: { profile: 'basic' } });
+      manifest({ ...MANIFEST, auth: { profile: 'bearer-static' } });
       const res = await egress(BODY);
       assert.equal(res.status, 501);
       assert.equal(res.body.error, 'auth-profile-unsupported');
