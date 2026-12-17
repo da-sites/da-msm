@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import { rows } from '../../shared/config.js';
+import { isCredentialId } from '../../shared/ids.js';
 import { GatewayError } from '../../shared/response.js';
 
 export async function resolveCredentials(env, org, config, connector, manifest) {
@@ -24,7 +25,7 @@ export async function resolveCredentials(env, org, config, connector, manifest) 
       }
       return;
     }
-    const record = await env.CREDENTIALS.get(`cred:${id}`, 'json');
+    const record = isCredentialId(id) && await env.CREDENTIALS.get(`cred:${id}`, 'json');
     if (!record || record.org !== org || record.site !== config.site
       || record.connector !== connector || record.field !== name) {
       throw new GatewayError(409, 'secret-invalid', `credential ${name} of ${connector} is not valid`);

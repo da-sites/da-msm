@@ -574,6 +574,23 @@ describe('POST /gateway/egress', () => {
       assert.ok(!log.info.firstCall.args[0].includes('bad-value'));
     });
 
+    it('rejects a configured id that is not a credential id without reading it', async () => {
+      allChecks({
+        translation: sheet({
+          connectors: [{ id: 'sample' }],
+          credentials: [{ connector: 'sample', field: 'apiKey', id: `cred_${'a'.repeat(600)}` }],
+        }),
+      });
+      const kv = {
+        get: () => {
+          throw new Error('key too long');
+        },
+      };
+      const res = await egress(BODY, { kv });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error, 'secret-invalid');
+    });
+
     it('rejects a credential that is missing from the store or of another scope', async () => {
       allChecks();
       let res = await egress(BODY, { kv: fakeKv() });
