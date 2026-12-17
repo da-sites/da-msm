@@ -390,7 +390,8 @@ src/
                       locale placeholders and links
   localize/           /localize/{org}/{site}/{path}: overlay route for locale placeholders and links
   gateway/            translation gateway under /gateway: index.js exports the route handlers,
-                      connectors/ and credentials/ routes; shared/ CORS, JSON error shape,
+                      connectors/, credentials/, and egress/ routes (egress/auth/ holds the
+                      auth profiles); shared/ CORS, JSON error shape,
                       caller auth, backend reads and write check, translation config, manifests
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
@@ -442,6 +443,27 @@ most 128 characters), and an api-key `value` may not contain line breaks.
 translation config, whether the id is `set`, `not-set`, or `invalid`. It never returns values or ids.
 A site that points at another site's config gets `{ "use": "<site>", "connectors": {} }`.
 Config files are read with the user's token and revalidated with their ETag when the backend sends one.
+
+`POST /gateway/egress` is the only path from a connector to its vendor. On every call it checks, in order:
+write on every `scope.locations` path, that each is a target location in `locations.json`, that the
+effective translation config and `CONNECTORS` both list the connector, and that the URL host is in the
+manifest's `egressHosts`. Only `Accept`, `Accept-Language`, `Content-Type`, `If-Match`,
+`If-None-Match`, and `If-Modified-Since` are forwarded as request headers; any other header in the
+call fails with `400 header-not-allowed`, unless the manifest lists it in `egressHeaders`
+(names such as `Authorization`, `Cookie`, `User-Agent`, `X-Forwarded-*`, and `CF-*` are never
+allowed). It then adds the credentials with the manifest's auth profile (only
+`api-key-header` so far) and forwards the call. The gateway does not follow redirects: a `3xx` goes
+back to the connector, which can send a new egress call to the `Location`. Locations whose first segment is reserved (`.da`)
+are rejected. Single-label and reserved
+host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain
+(`*.com`, `*.co.uk`, `*.workers.dev`) are ignored. The
+deadline is at most 30 seconds, and request and response bodies are capped at 10 MB.
+
+Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
+fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,
+`connector`, `version`, `vendorMethod`, `vendorHost` (the matched `egressHosts` entry, so a wildcard is logged as
+listed), `vendorStatus`, and `authProfile`.
+It never contains bodies, headers, paths, queries, credentials, tokens, or user identifiers.
 
 ## Development
 
