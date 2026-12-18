@@ -11,11 +11,13 @@
  */
 import { GatewayError } from '../../shared/response.js';
 import apiKeyHeader from './api-key-header.js';
+import oauthClientCredentials from './oauth-client-credentials.js';
 import tokenExchange from './token-exchange.js';
 
 const profiles = {
   'api-key-header': apiKeyHeader,
   'token-exchange': tokenExchange,
+  'oauth-client-credentials': oauthClientCredentials,
 };
 
 /**
