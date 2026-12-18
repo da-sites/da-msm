@@ -1,3 +1,10 @@
+## [1.3.2](https://github.com/da-sites/da-msm/compare/v1.3.1...v1.3.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* update link text when translation adds the site host to a link ([#52](https://github.com/da-sites/da-msm/issues/52)) ([d0cf251](https://github.com/da-sites/da-msm/commit/d0cf2510bcc4978698891036e33e9f90bb299980))
+
 ## [1.3.1](https://github.com/da-sites/da-msm/compare/v1.3.0...v1.3.1) (2026-12-18)
 
 
