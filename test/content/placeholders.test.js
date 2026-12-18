@@ -253,35 +253,71 @@ describe('loadPlaceholders', () => {
     await assert.rejects(load(true), (e) => e.statusCode === 422 && e.message === `placeholders sheet ${PATH} not found`);
   });
 
-  const invalid = [
-    ['a duplicate key', sheet([{ key: 'a', value: '1' }, { key: 'a', value: '2' }]), 'duplicates key "a"'],
-    ['an invalid key', sheet([{ key: '1a', value: 'x' }]), 'invalid key'],
-    ['a value without a key', sheet([{ value: 'x' }]), 'invalid key ""'],
-    ['a missing value', sheet([{ key: 'a' }]), 'no value'],
-    ['an empty value', sheet([{ key: 'a', value: '' }]), 'has no value for "a"'],
-    ['a non-text value', sheet([{ key: 'a', value: 3 }]), 'must be text'],
-    ['a malformed row', sheet([null]), 'is malformed'],
+  const use = (vals, key = 'a') => errorOf(
+    () => replaceInDocument(parse(doc(`<p>{{${key}}}</p>`)), vals, dom),
+  );
+
+  for (const [name, body, message] of [
     ['an incomplete sheet', sheet([{ key: 'a', value: 'x' }], { total: 5 }), 'incomplete'],
     ['a sheet without rows', { rows: [] }, 'not a valid sheet'],
     ['invalid JSON', 'nope', 'not a valid sheet'],
-  ];
-  for (const [name, body, message] of invalid) {
+  ]) {
     it(`fails with 422 on ${name}`, async () => {
       reply(body);
       await assert.rejects(load(), (e) => e.statusCode === 422 && e.message.includes(message));
     });
   }
 
+  for (const [name, rows, message] of [
+    ['a duplicate key', [{ key: 'a', value: '1' }, { key: ' a ', value: '2' }], `${PATH} row 2 duplicates key "a"`],
+    ['a missing value', [{ key: 'a' }], `${PATH} row 1 has no value for "a"`],
+    ['an empty value', [{ key: 'a', value: '' }], `${PATH} row 1 has no value for "a"`],
+    ['a non-text value', [{ key: 'a', value: 3 }], `${PATH} row 1 value for "a" must be text`],
+  ]) {
+    it(`fails pages that use a key with ${name}`, async () => {
+      reply(sheet(rows));
+      assert.equal(use(await load()), `placeholders: ${message} (text in <p>)`);
+    });
+  }
+
+  it('trims spaces around keys', async () => {
+    reply(sheet([{ key: 'country ', value: 'Nederland' }, { Key: ' cc', Text: 'nl' }]));
+    assert.deepEqual([...await load()], [['country', 'Nederland'], ['cc', 'nl']]);
+  });
+
+  it('skips rows without a usable key', async () => {
+    reply(sheet([null, { key: '1a', value: 'x' }, { value: 'x' }, { key: ' ', value: 'x' }]));
+    assert.equal((await load()).size, 0);
+  });
+
+  it('ignores rows that break a rule unless a page uses their key', async () => {
+    reply(sheet([
+      { Key: 'geo-title', Text: 'Search for another country/territory' },
+      { Key: 'geo-url', Text: 'https://www.brand.example/choose-location.html?location=home' },
+      { Key: 'search-no-results', Text: 'Geen resultaten voor {query}' },
+      { Key: 'country', Text: 'Nederland' },
+    ]));
+    const vals = await load();
+    const rowMessage = `${PATH} row 2 value for "geo-url" may only contain`;
+    assert.equal(expand(doc('<p>{{country}}</p>'), Object.fromEntries(vals)).html, doc('<p>Nederland</p>'));
+    assert.ok(use(vals, 'geo-url').includes(rowMessage));
+    const link = errorOf(() => replaceInDocument(parse(doc('<a href="/x/{{geo-url}}">x</a>')), vals, dom));
+    assert.ok(link.includes(rowMessage) && link.includes('href on <a>'), link);
+    assert.equal(replaceInJson('{"data":[{"a":"{{country}}"}]}', vals), '{"data":[{"a":"Nederland"}]}');
+    const json = errorOf(() => replaceInJson('{"data":[{"a":"{{geo-url}}"}]}', vals));
+    assert.ok(json.includes(rowMessage) && json.includes('data[0].a'), json);
+  });
+
   it('rejects values outside the allowed characters', async () => {
     const unsafe = [
       '<b>x</b>', 'a"b', 'a&b', 'javascript:alert(1)', 'https://a.com', 'a/b', 'a\\b', 'a=b',
       'a?b', 'a#b', '50%', '{{b}}', 'a}b', 'line\nbreak', 'tab\there', 'a\u0000', 'x'.repeat(101),
     ];
-    for (const value of unsafe) {
-      reply(sheet([{ key: 'a', value }]));
-      // eslint-disable-next-line no-await-in-loop
-      await assert.rejects(load(), (e) => e.message.includes('may only contain letters, digits, spaces'), value);
-    }
+    reply(sheet(unsafe.map((value, i) => ({ key: `k${i}`, value }))));
+    const vals = await load();
+    unsafe.forEach((value, i) => {
+      assert.ok(use(vals, `k${i}`).includes('may only contain letters, digits, spaces'), value);
+    });
   });
 
   for (const [name, replyWith] of [

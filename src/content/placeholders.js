@@ -49,6 +49,22 @@ function placeholderError(message) {
   return Object.assign(new Error(message), { statusCode: 422 });
 }
 
+function rowError(line, key, value, duplicate) {
+  if (duplicate) {
+    return `${line} duplicates key "${key}"`;
+  }
+  if (value === undefined || value === '') {
+    return `${line} has no value for "${key}"`;
+  }
+  if (typeof value !== 'string') {
+    return `${line} value for "${key}" must be text`;
+  }
+  if (!VALUE.test(value)) {
+    return `${line} value for "${key}" may only contain letters, digits, spaces and . , ' - (up to 100 characters)`;
+  }
+  return null;
+}
+
 function validateSheet(name, sheet) {
   if (!sheet || typeof sheet !== 'object' || !Array.isArray(sheet.data)) {
     return { error: `${name} is not a valid sheet` };
@@ -56,44 +72,27 @@ function validateSheet(name, sheet) {
   if (Number.isInteger(sheet.total) && sheet.total > sheet.data.length) {
     return { error: `${name} is incomplete (${sheet.data.length} of ${sheet.total} rows)` };
   }
+  // Sheets often hold UI strings too, so a row that breaks a rule only fails pages using its key.
   const values = new Map();
-  const errors = sheet.data.reduce((acc, row, idx) => {
-    const line = `${name} row ${idx + 1}`;
-    if (!row || typeof row !== 'object') {
-      return [...acc, `${line} is malformed`];
+  sheet.data.forEach((row, idx) => {
+    const raw = row?.key ?? row?.Key;
+    const key = typeof raw === 'string' ? raw.trim() : raw;
+    if (typeof key === 'string' && KEY.test(key)) {
+      const value = row.value ?? row.Value ?? row.text ?? row.Text;
+      const error = rowError(`${name} row ${idx + 1}`, key, value, values.has(key));
+      values.set(key, error ? { error } : value);
     }
-    const key = row.key ?? row.Key;
-    const value = row.value ?? row.Value ?? row.text ?? row.Text;
-    if ((key === undefined || key === '') && (value === undefined || value === '')) {
-      return acc;
-    }
-    if (typeof key !== 'string' || !KEY.test(key)) {
-      return [...acc, `${line} has invalid key "${key ?? ''}"`];
-    }
-    if (values.has(key)) {
-      return [...acc, `${line} duplicates key "${key}"`];
-    }
-    if (value === undefined || value === '') {
-      return [...acc, `${line} has no value for "${key}"`];
-    }
-    if (typeof value !== 'string') {
-      return [...acc, `${line} value for "${key}" must be text`];
-    }
-    if (!VALUE.test(value)) {
-      return [...acc, `${line} value for "${key}" may only contain letters, digits, spaces and . , ' - (up to 100 characters)`];
-    }
-    values.set(key, value);
-    return acc;
-  }, []);
-  return errors.length ? { error: errors.join('; ') } : { values };
+  });
+  return { values };
 }
 
 /**
  * Loads the requested site's placeholder sheet for a locale. For a multi-sheet workbook,
  * the first sheet is read.
  *
- * @returns {Promise<Map<string, string>|null>} values by key, or null if the sheet doesn't
- * exist and isn't `required`
+ * @returns {Promise<Map<string, string|{error: string}>|null>} values by key, where a key
+ * whose row breaks a rule maps to its error; null if the sheet doesn't exist and isn't
+ * `required`
  */
 export async function loadPlaceholders(context, info, sheetPath, headers, required) {
   const { env } = context;
@@ -133,10 +132,11 @@ export async function loadPlaceholders(context, info, sheetPath, headers, requir
 
 function createReplacer(values, errors) {
   const lookup = (key, location) => {
-    if (values.has(key)) {
-      return values.get(key);
+    const value = values.get(key);
+    if (typeof value === 'string') {
+      return value;
     }
-    errors.push(`missing value for {{${key}}} (${location})`);
+    errors.push(value ? `${value.error} (${location})` : `missing value for {{${key}}} (${location})`);
     return undefined;
   };
 
