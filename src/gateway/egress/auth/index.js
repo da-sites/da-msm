@@ -11,10 +11,12 @@
  */
 import { GatewayError } from '../../shared/response.js';
 import apiKeyHeader from './api-key-header.js';
+import basic from './basic.js';
 import tokenExchange from './token-exchange.js';
 
 const profiles = {
   'api-key-header': apiKeyHeader,
+  basic,
   'token-exchange': tokenExchange,
 };
 
