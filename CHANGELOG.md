@@ -1,3 +1,10 @@
+## [1.3.1](https://github.com/da-sites/da-msm/compare/v1.3.0...v1.3.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* only check placeholder sheet rows for keys a page uses ([#51](https://github.com/da-sites/da-msm/issues/51)) ([06a253d](https://github.com/da-sites/da-msm/commit/06a253d68be74a3ccf6cdbd5502dddb54ba1eb2f))
+
 # [1.3.0](https://github.com/da-sites/da-msm/compare/v1.2.0...v1.3.0) (2026-12-17)
 
 
