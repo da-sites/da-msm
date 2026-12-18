@@ -296,7 +296,7 @@ After placeholders are filled in, each `<a href>` that points into a `links-from
 
 - Only root-relative links and links to the site's own `*--{site}--{org}.aem.page`, `.aem.live`, `.hlx.page` and `.hlx.live` hosts move. Other hosts, relative links, `mailto:` and `#` links don't.
 - Links already in the locale stay. A link owned by a longer configured locale folder that is not in `links-from` stays too.
-- Link text that repeats the old link is updated. Other link text is not.
+- Link text that repeats the old link is updated, also when one of them is a full URL on the site's own host and the other is just the path (translation can turn links into full URLs). The text keeps its own form. Other link text is not.
 - Links inside `<script>`, `<template>` and similar elements, and in the `da-metadata` block, are not changed.
 
 Pages are parsed with [linkedom](https://github.com/WebReflection/linkedom) and re-serialized only when something changed, so pages without placeholders or links to move are returned exactly as DA sent them.

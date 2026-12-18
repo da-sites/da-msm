@@ -92,6 +92,27 @@ describe('localizeLinks', () => {
     assert.equal(run('<a href="/en-nl/a$$b">/en-nl/a$$b</a>').html, '<a href="/nl-nl/a$$b">/nl-nl/a$$b</a>');
   });
 
+  it('updates link text that repeats the link with or without the site host', () => {
+    const host = 'https://main--fx--acme.aem.page';
+    assert.equal(
+      run(`<a href="${host}/en-nl/a?x=1#t"> /en-nl/a?x=1#t </a> <a href="/en-nl/b">${host}/en-nl/b</a>`).html,
+      `<a href="${host}/nl-nl/a?x=1#t"> /nl-nl/a?x=1#t </a> <a href="/nl-nl/b">${host}/nl-nl/b</a>`,
+    );
+  });
+
+  it('keeps link text with another path, query, # or host', () => {
+    const host = 'https://main--fx--acme.aem.page';
+    const texts = ['/en-nl/b', '/en-nl/a?x=2', '/en-nl/a#u', 'https://example.com/en-nl/a', 'en-nl/a',
+      'https://release--fx--acme.aem.page/en-nl/a'];
+    texts.forEach((text) => {
+      assert.equal(run(`<a href="${host}/en-nl/a">${text}</a>`).html, `<a href="${host}/nl-nl/a">${text}</a>`, text);
+    });
+    assert.equal(
+      run('<a href="/en-nl/a">https://example.com/en-nl/a</a>').html,
+      '<a href="/nl-nl/a">https://example.com/en-nl/a</a>',
+    );
+  });
+
   it('leaves links in scripts, templates and the DA system metadata unchanged', () => {
     const html = '<body><main><script>const m = \'<a href="/en-nl/api">x</a>\';</script>'
       + '<template><a href="/en-nl/t">t</a></template><!-- <a href="/en-nl/c">c</a> --></main>'
