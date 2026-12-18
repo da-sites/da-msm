@@ -23,6 +23,29 @@ function isOwnHost(host, { org, site }) {
     && /^(aem|hlx)\.(page|live)$/.test(name.slice(at + suffix.length));
 }
 
+function parseLink(link) {
+  const match = link.match(LINK);
+  if (!match || !(match[1] || match[3])) {
+    return null;
+  }
+  const [, origin = '', host = '', path = '', suffix = ''] = match;
+  return {
+    origin, host, path, suffix,
+  };
+}
+
+// Translation can turn a root-relative link into a full URL on the site's host but leave its
+// text alone, so text that only adds or drops the host still counts as repeating the link.
+function repeatsLink(text, href) {
+  if (text === href) {
+    return true;
+  }
+  const shown = parseLink(text);
+  const link = parseLink(href);
+  return Boolean(shown) && Boolean(shown.host) !== Boolean(link.host)
+    && shown.path === link.path && shown.suffix === link.suffix;
+}
+
 /**
  * Moves a same-site link from an upstream locale folder to the requested locale.
  * The longest configured folder owns a path; only links owned by a `links-from` folder move.
@@ -32,11 +55,12 @@ function isOwnHost(host, { org, site }) {
  * @returns {string} localized link, or the link unchanged
  */
 export function localizeHref(href, target) {
-  const match = href.match(LINK);
-  if (!match || !(match[1] || match[3])) {
+  const parts = parseLink(href);
+  if (!parts) {
     return href;
   }
-  const [, origin = '', host, path = '/', suffix = ''] = match;
+  const { origin, host, suffix } = parts;
+  const path = parts.path || '/';
   if (host && !isOwnHost(host, target)) {
     return href;
   }
@@ -84,9 +108,11 @@ export function localizeLinks(doc, target) {
     a.setAttribute('href', localized);
     changed = true;
     const textOnly = [...a.childNodes].every((node) => node.nodeType === node.TEXT_NODE);
-    if (textOnly && a.textContent.trim() === href) {
+    const text = a.textContent.trim();
+    if (textOnly && repeatsLink(text, href)) {
+      const localizedText = localizeHref(text, target);
       // eslint-disable-next-line no-param-reassign
-      a.textContent = a.textContent.replace(href, () => localized);
+      a.textContent = a.textContent.replace(text, () => localizedText);
     }
   });
   return changed;
