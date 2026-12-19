@@ -168,7 +168,7 @@ responses include:
 x-html2md-img-src: content.da.live
 ```
 
-The host is derived from `CONTENT_ORIGIN`. This also applies to cached HTML and detached pages.
+The host is derived from `CONTENT_ORIGIN`. This also applies to detached pages.
 Only the configured DA content host is allowed, not arbitrary external image
 hosts. The preview request must still supply `x-content-source-authorization`.
 See [BYOM image authentication](https://www.aem.live/developer/byom#image-authentication-for-byom-content-sources).

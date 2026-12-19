@@ -218,27 +218,33 @@ describe('content handler', () => {
   });
 
   describe('caching', () => {
-    afterEach(() => {
-      delete globalThis.caches;
-    });
-
-    it('never reads or writes the edge cache, so one caller\'s content never reaches another', async () => {
-      const used = [];
-      globalThis.caches = {
-        default: {
-          match: async () => used.push('match'),
-          put: async () => used.push('put'),
-        },
-      };
-      const org = nextOrg();
-      content()
-        .get(`/${org}/sat/page`).reply(200, 'ok')
-        .get(`/${org}/sat/redirects.json`)
-        .reply(200, { data: [] });
-      await run({ org });
-      await run({ org, path: '/redirects.json' });
-      assert.deepEqual(used, []);
-    });
+    for (const path of ['/page', '/redirects.json']) {
+      it(`asks DA for each caller's ${path}, never a cached copy`, async () => {
+        const stored = new Map();
+        globalThis.caches = {
+          default: {
+            match: async (req) => stored.get(req.url)?.clone(),
+            put: async (req, res) => stored.set(req.url, res),
+          },
+        };
+        const org = nextOrg();
+        content()
+          .get(`/${org}/sat${path}`).matchHeader('authorization', 'Bearer allowed')
+          .reply(200, 'secret')
+          .get(`/${org}/sat${path}`)
+          .matchHeader('authorization', 'Bearer denied')
+          .reply(401);
+        const as = (token) => run({
+          org, path, req: request(`/${org}/sat${path}`, { headers: { Authorization: `Bearer ${token}` } }),
+        });
+        const allowed = await as('allowed');
+        assert.equal(allowed.response.status, 200);
+        assert.equal(await allowed.response.text(), 'secret');
+        assert.equal((await as('denied')).response.status, 401);
+        assert.equal(stored.size, 0);
+        assert.ok(nock.isDone());
+      });
+    }
   });
 
   describe('image auth', () => {
