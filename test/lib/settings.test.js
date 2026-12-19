@@ -16,7 +16,6 @@ describe('getSettings', () => {
   it('uses defaults when unset', () => {
     assert.deepEqual(getSettings({}), {
       configTtlMs: 300000,
-      resolvedCacheTtl: 300,
       maxInheritanceDepth: 6,
     });
   });
@@ -24,9 +23,8 @@ describe('getSettings', () => {
   it('parses string vars from wrangler', () => {
     assert.deepEqual(getSettings({
       MSM_CONFIG_TTL_SECONDS: '10',
-      RESOLVED_CACHE_TTL_SECONDS: '20',
       MAX_INHERITANCE_DEPTH: '3',
-    }), { configTtlMs: 10000, resolvedCacheTtl: 20, maxInheritanceDepth: 3 });
+    }), { configTtlMs: 10000, maxInheritanceDepth: 3 });
   });
 
   it('falls back on invalid, zero or negative values', () => {

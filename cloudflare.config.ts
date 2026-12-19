@@ -62,7 +62,6 @@ export default defineConfig((ctx) => {
         AEM_API_ORIGIN: bindings.text('https://api.aem.live'),
         CREDENTIALS: ctx.isPreview ? bindings.kv({ id: PREVIEW_CREDENTIALS }) : bindings.kv(),
         MSM_CONFIG_TTL_SECONDS: bindings.text('300'),
-        RESOLVED_CACHE_TTL_SECONDS: bindings.text('300'),
         MAX_INHERITANCE_DEPTH: bindings.text('6'),
         CONNECTORS: bindings.json(connectors(ctx)),
         ALLOW_CONNECTOR_URLS: ctx.mode === 'dev' && bindings.text('true'),
