@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import nock from 'nock';
 import handler from '../../src/content/handler.js';
 import {
-  ADMIN_ORIGIN, content, createTestContext, installCache, request, setup, teardown,
+  ADMIN_ORIGIN, content, createTestContext, request, setup, teardown,
 } from '../utils.js';
 
 let orgSeq = 0;
@@ -26,9 +26,8 @@ const nextOrg = () => {
  * Runs the handler for `/{org}/{site}{path}` with the MSM config mocked.
  */
 async function run({
-  org = nextOrg(), site = 'sat', path = '/page', req, config = [], locales = [], vars, cached, log,
+  org = nextOrg(), site = 'sat', path = '/page', req, config = [], locales = [], vars, log,
 }) {
-  const stored = installCache({ cached });
   nock(ADMIN_ORIGIN).get(`/config/${org}/`).optionally().reply(200, { msm: { data: config } });
   nock(ADMIN_ORIGIN).get(`/config/${org}/${site}/`).optionally()
     .reply(200, { 'msm-locales': { data: locales } });
@@ -43,7 +42,7 @@ async function run({
   };
   const response = await handler(context, info);
   await Promise.all(pending);
-  return { response, stored, org };
+  return { response, org };
 }
 
 const notFound = { status: 404 };
@@ -182,32 +181,19 @@ describe('content handler', () => {
       it(`merges ${file} across the chain with the satellite winning`, async () => {
         const org = nextOrg();
         mockSheets(org, file);
-        const { response, stored } = await run({
+        const { response } = await run({
           org, path: `/${file}`, config: [{ base: 'base', satellite: 'sat' }],
         });
         assert.equal(response.headers.get('Content-Type'), 'application/json');
-        assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300');
+        assert.equal(response.headers.get('Cache-Control'), null);
         const json = await response.json();
         assert.deepEqual(json.data, [
           { Source: '/a', Destination: '/sat' },
           { Source: '/b', Destination: '/base-b' },
         ]);
         assert.equal(json.total, 2);
-        assert.equal(stored.length, 1);
       });
     }
-
-    it('honours RESOLVED_CACHE_TTL_SECONDS', async () => {
-      const org = nextOrg();
-      mockSheets(org, 'redirects');
-      const { response } = await run({
-        org,
-        path: '/redirects',
-        vars: { RESOLVED_CACHE_TTL_SECONDS: '42' },
-        config: [{ base: 'base', satellite: 'sat' }],
-      });
-      assert.equal(response.headers.get('Cache-Control'), 'public, max-age=42');
-    });
 
     it('does not merge when there are no ancestors', async () => {
       const org = nextOrg();
@@ -232,35 +218,26 @@ describe('content handler', () => {
   });
 
   describe('caching', () => {
-    it('returns a cached hit without fetching the org config or content', async () => {
-      const org = nextOrg();
-      nock(ADMIN_ORIGIN).get(`/config/${org}/`).reply(200, {});
-      const { response } = await run({
-        org, cached: new Response('hit', { headers: { 'Content-Type': 'text/html' } }),
-      });
-      assert.equal(response.headers.get('x-html2md-img-src'), 'content.da.live');
-      assert.equal(await response.text(), 'hit');
-      assert.deepEqual(nock.pendingMocks(), [`GET ${ADMIN_ORIGIN}:443/config/${org}/`]);
+    afterEach(() => {
+      delete globalThis.caches;
     });
 
-    it('stores a successful satellite response', async () => {
+    it('never reads or writes the edge cache, so one caller\'s content never reaches another', async () => {
+      const used = [];
+      globalThis.caches = {
+        default: {
+          match: async () => used.push('match'),
+          put: async () => used.push('put'),
+        },
+      };
       const org = nextOrg();
-      content().get(`/${org}/sat/page`).reply(200, 'ok');
-      assert.equal((await run({ org })).stored.length, 1);
-    });
-
-    it('stores an inherited response', async () => {
-      const org = nextOrg();
-      content().get(`/${org}/sat/page`).reply(404).get(`/${org}/base/page`)
-        .reply(200, 'b');
-      const { stored } = await run({ org, config: [{ base: 'base', satellite: 'sat' }] });
-      assert.equal(stored.length, 1);
-    });
-
-    it('does not store a 404', async () => {
-      const org = nextOrg();
-      content().get(`/${org}/sat/page`).reply(404);
-      assert.equal((await run({ org })).stored.length, 0);
+      content()
+        .get(`/${org}/sat/page`).reply(200, 'ok')
+        .get(`/${org}/sat/redirects.json`)
+        .reply(200, { data: [] });
+      await run({ org });
+      await run({ org, path: '/redirects.json' });
+      assert.deepEqual(used, []);
     });
   });
 
@@ -272,12 +249,11 @@ describe('content handler', () => {
           'Content-Type': 'text/html; charset=utf-8',
           'X-Upstream': 'preserved',
         });
-        const { response, stored } = await run({
+        const { response } = await run({
           org, vars: { CONTENT_ORIGIN: `https://${host}` },
         });
         assert.equal(response.headers.get('x-html2md-img-src'), host);
         assert.equal(response.headers.get('X-Upstream'), 'preserved');
-        assert.equal(stored[0].headers.get('x-html2md-img-src'), host);
       });
     }
 
@@ -305,7 +281,7 @@ describe('content handler', () => {
     const localized = '<h1>Brand Nederland</h1><a href="/nl-nl/ship">/nl-nl/ship</a>';
     const sheet = (value) => ({ data: [{ Key: 'country', Text: value }] });
 
-    it('localizes a satellite page without caching it', async () => {
+    it('localizes a satellite page', async () => {
       const org = nextOrg();
       content()
         .get(`/${org}/sat/nl-nl/page`)
@@ -314,19 +290,13 @@ describe('content handler', () => {
         })
         .get(`/${org}/sat/nl-nl/placeholders.json`)
         .reply(200, sheet('Nederland'));
-      const { response, stored } = await run({
-        org,
-        path: '/nl-nl/page',
-        locales: nlNl,
-        cached: new Response('stale', { headers: html }),
-      });
+      const { response } = await run({ org, path: '/nl-nl/page', locales: nlNl });
       assert.equal(await response.text(), localized);
       assert.equal(response.headers.get('x-html2md-img-src'), 'content.da.live');
       assert.equal(response.headers.get('X-Upstream'), 'kept');
       for (const name of ['Content-Length', 'ETag', 'Last-Modified']) {
         assert.equal(response.headers.get(name), null, name);
       }
-      assert.equal(stored.length, 0);
       assert.ok(nock.isDone());
     });
 
@@ -438,28 +408,19 @@ describe('content handler', () => {
       assert.equal(await response.text(), '{{x}}');
     });
 
-    it('keeps caching paths outside a configured locale', async () => {
-      const { response, stored } = await run({
-        path: '/other/page', locales: nlNl, cached: new Response('hit', { headers: html }),
-      });
-      assert.equal(await response.text(), 'hit');
-      assert.equal(stored.length, 0);
-    });
-
-    it('merges and caches redirects even under a root locale', async () => {
+    it('merges redirects even under a root locale', async () => {
       const org = nextOrg();
       content()
         .get(`/${org}/sat/redirects.json`).reply(200, { data: [{ Source: '/a', Destination: '/sat-a' }] })
         .get(`/${org}/base/redirects.json`)
         .reply(200, { data: [{ Source: '/b', Destination: '/base-b' }] });
-      const { response, stored } = await run({
+      const { response } = await run({
         org,
         path: '/redirects.json',
         config: [{ base: 'base', satellite: 'sat' }],
         locales: [{ locale: '/', 'links-from': '/en-nl' }],
       });
       assert.equal((await response.json()).data.length, 2);
-      assert.equal(stored.length, 1);
     });
 
     it('fails when a page uses a key without a value', async () => {
@@ -507,7 +468,6 @@ describe('content handler', () => {
     ]) {
       it(`fails every path when the site config returns ${name}`, async () => {
         const org = nextOrg();
-        installCache();
         reply(nock(ADMIN_ORIGIN).get(`/config/${org}/sat/`));
         const { context } = createTestContext();
         await assert.rejects(

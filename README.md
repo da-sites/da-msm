@@ -29,7 +29,6 @@ This Cloudflare Worker replicates the MSM inheritance behavior for Edge Delivery
 5. **Merging redirects across the whole ancestor chain** (closer sites win on duplicate keys)
 6. **Preserving request context** (headers, query parameters, and authentication) on the direct satellite request. The worker holds no credentials of its own — see [Authentication](#authentication).
 7. **Localizing configured locales**: filling in `{{key}}` placeholders and moving upstream locale links to the requested locale (see [Locales](#locales-placeholders-and-links))
-8. **Caching resolved responses at the edge** for repeat requests (see [Response Caching](#response-caching))
 
 ### Request Flow
 
@@ -301,9 +300,9 @@ After placeholders are filled in, each `<a href>` that points into a `links-from
 
 Pages are parsed with [linkedom](https://github.com/WebReflection/linkedom) and re-serialized only when something changed, so pages without placeholders or links to move are returned exactly as DA sent them.
 
-#### Preview, publish and caching
+#### Preview and publish
 
-Localized pages are never stored in the response cache, and conditional request headers aren't forwarded for them, so every preview uses the current page and placeholder values. Changing a placeholder value needs a new preview, and a publish to reach live.
+Conditional request headers aren't forwarded for localized pages, so every preview uses the current page and placeholder values. Changing a placeholder value needs a new preview, and a publish to reach live.
 
 #### Migrating from rollout placeholders
 
@@ -352,15 +351,7 @@ mountpoints:
 
 ## Response Caching
 
-In addition to the in-memory MSM config cache, the worker uses Cloudflare's colo-local Cache API (`caches.default`) to cache resolved responses for repeat `GET` requests:
-
-> The Cache API only works on custom domains. On a `*.workers.dev` URL, `cache.match` never hits and `cache.put` is a no-op, so response caching is inactive and every request walks the chain. The in-memory MSM config cache still applies. Serve the worker from a custom domain or route to enable response caching.
-
-- On a `GET` request, the worker first checks the cache and returns a hit immediately, skipping the satellite fetch, ancestor probing, and any merging entirely. Pages in a configured locale are never read from or stored in the cache, so the site's `msm-locales` config is read before the cache check (see [Locales](#locales-placeholders-and-links)).
-- A response is only cached if it's a `GET`, the upstream response was successful (`response.ok`), and the response has no `Set-Cookie` header and no `Cache-Control: no-store` or `Cache-Control: private` directive.
-- Cached (and merged-redirect) responses are stored with `Cache-Control: public, max-age=300` (5 minutes) if the upstream didn't already set its own `Cache-Control`.
-
-This means a change to content, redirects, or the MSM config itself may take up to 5 minutes to be reflected in a given Cloudflare colo, even though the in-memory MSM config cache is refreshed independently.
+The worker doesn't cache responses. It reads content from DA with each caller's credentials, and a cached copy could reach a caller who can't read it. Only the org MSM config is cached in memory; content is always fetched with the caller's credentials.
 
 ## Environments
 
@@ -373,7 +364,6 @@ Optional tuning vars (positive integers; invalid or missing values fall back to 
 | Var | Default | Meaning |
 |---|---|---|
 | `MSM_CONFIG_TTL_SECONDS` | `300` | In-memory cache of the org MSM config |
-| `RESOLVED_CACHE_TTL_SECONDS` | `300` | Default `Cache-Control` max-age for cached and merged responses |
 | `MAX_INHERITANCE_DEPTH` | `6` | Maximum number of ancestors walked |
 
 `CONNECTORS` (JSON) is the hand-maintained allow list of translation connectors that the gateway serves, as `{ [id]: { version, integrity } }`. Production starts empty. Previews list the `sample` connector from [adobe/aem-translation-connectors](https://github.com/adobe/aem-translation-connectors). Copy `version` and `integrity` from the connector's published `dist/connector.json`.
@@ -397,7 +387,7 @@ src/
   inheritance/        MSM config lookup, ancestor chain, sheet merge
   support/context.js  per-request context: env, settings, logger, execCtx
   wrappers/           catch-all: exceptions become responses
-  lib/                http, response cache, image auth, settings
+  lib/                http, image auth, settings
 ```
 
 Register routes in `src/index.js`. Routes match in registration order, so register a specific

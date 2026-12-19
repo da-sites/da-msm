@@ -12,7 +12,6 @@
 import { getAncestorChain } from '../inheritance/chain.js';
 import { getMsmMapping } from '../inheritance/config.js';
 import { MERGE_PATH_RE } from '../inheritance/merge.js';
-import { cacheResponse, matchCached } from '../lib/cache.js';
 import { copyHeaders } from '../lib/http.js';
 import { withImageAuth } from '../lib/image-auth.js';
 import { findLocale, getLocales } from './locale.js';
@@ -23,7 +22,7 @@ import { mergedRedirects } from './redirects.js';
 /**
  * Serves `/{org}/{site}/{path}` from the satellite, inheriting from its ancestors on 404.
  * Pages in a locale of the site's `msm-locales` config get their placeholders and links
- * localized and are not cached.
+ * localized.
  *
  * @param {object} context context
  * @param {object} info `request`, `org`, `site`, `path` and `queryString`
@@ -40,12 +39,7 @@ export default async function handler(context, info) {
     ? findLocale(await getLocales(context, org, site, headers), path)
     : null;
 
-  if (!locale) {
-    const cached = await matchCached(request);
-    if (cached) {
-      return withImageAuth(cached, env);
-    }
-  } else {
+  if (locale) {
     // A placeholder value can change while the page doesn't, so always fetch the full page.
     headers.delete('If-None-Match');
     headers.delete('If-Modified-Since');
@@ -59,7 +53,7 @@ export default async function handler(context, info) {
       const localized = await localize(context, info, response, locale, headers);
       return withImageAuth(localized.response, env);
     }
-    return cacheResponse(context, info, withImageAuth(response, env));
+    return withImageAuth(response, env);
   };
 
   const body = request.body ? await request.arrayBuffer() : null;

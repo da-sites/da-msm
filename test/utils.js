@@ -31,27 +31,6 @@ export function env(overrides = {}) {
   };
 }
 
-/**
- * Installs a fake `caches.default` and returns what was stored.
- */
-export function installCache({ cached } = {}) {
-  const stored = [];
-  Object.defineProperty(globalThis, 'caches', {
-    configurable: true,
-    value: {
-      default: {
-        async match() {
-          return cached?.clone();
-        },
-        async put(key, response) {
-          stored.push(response);
-        },
-      },
-    },
-  });
-  return stored;
-}
-
 export function setup() {
   nock.disableNetConnect();
   clearConfigCache();

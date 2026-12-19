@@ -18,7 +18,7 @@ import { fetchJson } from '../lib/http.js';
  * @returns {Promise<Response|null>} merged response, or null if nothing resolved
  */
 export async function mergedRedirects(context, info, sites, fetchOpts) {
-  const { env, settings } = context;
+  const { env } = context;
   const { org, path, queryString } = info;
   const results = await Promise.all(
     sites.map((s) => fetchJson(`${env.CONTENT_ORIGIN}/${org}/${s}${path}${queryString}`, fetchOpts)),
@@ -28,9 +28,6 @@ export async function mergedRedirects(context, info, sites, fetchOpts) {
     return null;
   }
   return new Response(JSON.stringify(merged), {
-    headers: {
-      'Content-Type': 'application/json',
-      'Cache-Control': `public, max-age=${settings.resolvedCacheTtl}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
   });
 }
