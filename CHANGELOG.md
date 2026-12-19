@@ -1,3 +1,10 @@
+## [1.3.3](https://github.com/da-sites/da-msm/compare/v1.3.2...v1.3.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* stop caching DA content at the edge ([#53](https://github.com/da-sites/da-msm/issues/53)) ([10cc98d](https://github.com/da-sites/da-msm/commit/10cc98df8ae53e0f14677d416f27dfcc9c282ab0))
+
 ## [1.3.2](https://github.com/da-sites/da-msm/compare/v1.3.1...v1.3.2) (2026-12-18)
 
 
