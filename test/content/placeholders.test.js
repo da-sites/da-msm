@@ -106,7 +106,8 @@ describe('placeholders - HTML', () => {
       <picture><source srcset="/img/{{code}}.webp 1x" src="/s/{{code}}"></picture>
       <link href="/l/{{code}}"><iframe src="/f/{{code}}"></iframe>
       <script>var c = '{{country}}';</script>
-      <template><p>{{country}}</p></template>`);
+      <template><p>{{country}}</p></template>
+      <textarea>{{country}}</textarea><title>{{country}}</title>`);
     const { changed, html: out } = expand(html, { country: 'Tonga', code: 'to' });
     assert.equal(changed, false);
     const result = parse(out);
@@ -119,6 +120,8 @@ describe('placeholders - HTML', () => {
     assert.equal(result.querySelector('link').getAttribute('href'), '/l/{{code}}');
     assert.equal(result.querySelector('iframe').getAttribute('src'), '/f/{{code}}');
     assert.ok(result.querySelector('script').textContent.includes('{{country}}'));
+    assert.equal(result.querySelector('textarea').textContent, '{{country}}');
+    assert.equal(result.querySelector('main title').textContent, '{{country}}');
   });
 
   it('keeps allowed punctuation literal', () => {
@@ -138,9 +141,9 @@ describe('placeholders - HTML', () => {
   });
 
   it('applies link rules to URL-looking text', () => {
-    const ok = expand(doc('<p>https://www.brand.example/{{ code }}/x.html</p><p>/shipping/{{code}}</p><p>Visit {{c}}</p>'), { code: 'en-to', c: 'Côte d\'Ivoire' });
+    const ok = expand(doc('<p>https://www.brand.example/{{ code }}/x.html</p><p>/shipping/{{code}}</p><p>Visit {{c}}</p><p>/x/{{u}}</p>'), { code: 'en-to', c: 'Côte d\'Ivoire', u: 'en_US' });
     const ps = [...parse(ok.html).querySelectorAll('p')].map((el) => el.textContent);
-    assert.deepEqual(ps, ['https://www.brand.example/en-to/x.html', '/shipping/en-to', 'Visit Côte d\'Ivoire']);
+    assert.deepEqual(ps, ['https://www.brand.example/en-to/x.html', '/shipping/en-to', 'Visit Côte d\'Ivoire', '/x/en_US']);
     assert.ok(errorOf(() => expand(doc('<p>/shipping/{{c}}</p>'), { c: 'Côte d\'Ivoire' })).includes('in a link may only contain'));
     assert.ok(errorOf(() => expand(doc('<p>https://{{c}}.brand.example/x</p>'), { c: 'to' })).includes('must come after'));
   });
@@ -240,8 +243,12 @@ describe('loadPlaceholders', () => {
     assert.deepEqual([...await load()], [['a', 'b']]);
   });
 
-  it('accepts names in any script with limited punctuation', async () => {
-    const ok = ['Côte d\'Ivoire', 'Nederland', 'São Tomé', 'Ελλάδα', '日本', 'Saint-Martin, Fr.', 'Zone 3'];
+  it('accepts any non-empty text', async () => {
+    const ok = [
+      'Côte d\'Ivoire', 'Nederland', 'São Tomé', 'Ελλάδα', '日本', 'Saint-Martin, Fr.', 'Zone 3', 'en_US',
+      'Search for another country/territory', 'https://www.brand.example/x?a=1&b=2#top', '50% off!',
+      'a "quoted" <b>bold</b> & {{not}} }', 'line\nbreak\ttab', 'x'.repeat(5000),
+    ];
     reply(sheet(ok.map((value, i) => ({ key: `k${i}`, value }))));
     assert.deepEqual([...(await load()).values()], ok);
   });
@@ -293,31 +300,49 @@ describe('loadPlaceholders', () => {
   it('ignores rows that break a rule unless a page uses their key', async () => {
     reply(sheet([
       { Key: 'geo-title', Text: 'Search for another country/territory' },
-      { Key: 'geo-url', Text: 'https://www.brand.example/choose-location.html?location=home' },
-      { Key: 'search-no-results', Text: 'Geen resultaten voor {query}' },
+      { Key: 'geo-count', Text: 3 },
       { Key: 'country', Text: 'Nederland' },
     ]));
     const vals = await load();
-    const rowMessage = `${PATH} row 2 value for "geo-url" may only contain`;
+    const rowMessage = `${PATH} row 2 value for "geo-count" must be text`;
     assert.equal(expand(doc('<p>{{country}}</p>'), Object.fromEntries(vals)).html, doc('<p>Nederland</p>'));
-    assert.ok(use(vals, 'geo-url').includes(rowMessage));
-    const link = errorOf(() => replaceInDocument(parse(doc('<a href="/x/{{geo-url}}">x</a>')), vals, dom));
+    assert.ok(use(vals, 'geo-count').includes(rowMessage));
+    const link = errorOf(() => replaceInDocument(parse(doc('<a href="/x/{{geo-count}}">x</a>')), vals, dom));
     assert.ok(link.includes(rowMessage) && link.includes('href on <a>'), link);
     assert.equal(replaceInJson('{"data":[{"a":"{{country}}"}]}', vals), '{"data":[{"a":"Nederland"}]}');
-    const json = errorOf(() => replaceInJson('{"data":[{"a":"{{geo-url}}"}]}', vals));
+    const json = errorOf(() => replaceInJson('{"data":[{"a":"{{geo-count}}"}]}', vals));
     assert.ok(json.includes(rowMessage) && json.includes('data[0].a'), json);
   });
 
-  it('rejects values outside the allowed characters', async () => {
-    const unsafe = [
-      '<b>x</b>', 'a"b', 'a&b', 'javascript:alert(1)', 'https://a.com', 'a/b', 'a\\b', 'a=b',
-      'a?b', 'a#b', '50%', '{{b}}', 'a}b', 'line\nbreak', 'tab\there', 'a\u0000', 'x'.repeat(101),
-    ];
-    reply(sheet(unsafe.map((value, i) => ({ key: `k${i}`, value }))));
+  it('fills in any loaded text literally, but only URL segments in links', async () => {
+    const text = 'a "b" & <i>c</i>\n{{d}}';
+    const long = 'x'.repeat(5000);
+    reply(sheet([
+      { key: 'locale', value: 'en_US' },
+      { key: 'text', value: text },
+      { key: 'long', value: long },
+      { key: 'url', value: 'https://a.example/b?c#d' },
+    ]));
     const vals = await load();
-    unsafe.forEach((value, i) => {
-      assert.ok(use(vals, `k${i}`).includes('may only contain letters, digits, spaces'), value);
-    });
+    const page = doc('<p>{{text}}</p><p>{{long}}</p><a href="/x/{{locale}}/y" title="{{text}}">{{url}}</a>'
+      + '<img src="/i/{{locale}}.png" alt="{{text}}"><p>/shop/{{locale}}</p>');
+    const { html } = expand(page, Object.fromEntries(vals));
+    assert.ok(html.includes('title="a &quot;b&quot; &amp; <i>c</i>\n{{d}}"'), html);
+    assert.ok(html.includes('&lt;i&gt;c&lt;/i&gt;'), html);
+    const out = parse(html);
+    assert.deepEqual([...out.querySelectorAll('p')].map((el) => el.textContent), [text, long, '/shop/en_US']);
+    assert.equal(out.querySelectorAll('i').length, 0);
+    assert.equal(out.querySelector('a').getAttribute('href'), '/x/en_US/y');
+    assert.equal(out.querySelector('a').getAttribute('title'), text);
+    assert.equal(out.querySelector('a').textContent, 'https://a.example/b?c#d');
+    assert.equal(out.querySelector('img').getAttribute('src'), '/i/en_US.png');
+    assert.equal(out.querySelector('img').getAttribute('alt'), text);
+    const json = replaceInJson(JSON.stringify({ data: [{ a: '{{text}}', b: '/x/{{locale}}' }] }), vals);
+    assert.deepEqual(JSON.parse(json), { data: [{ a: text, b: '/x/en_US' }] });
+    for (const main of ['<a href="/x/{{text}}">x</a>', '<img src="/x/{{url}}">', '<p>/x/{{text}}</p>']) {
+      assert.ok(errorOf(() => replaceInDocument(parse(doc(main)), vals, dom))
+        .includes('in a link may only contain A-Z, a-z, 0-9, _ and -'), main);
+    }
   });
 
   for (const [name, replyWith] of [

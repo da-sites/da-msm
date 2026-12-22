@@ -10,12 +10,13 @@
  * governing permissions and limitations under the License.
  */
 // Ported from da-nx nx/blocks/loc/utils/placeholders.js, which resolved placeholders during
-// rollout. The rules for keys, values and token places are kept so existing content keeps working.
+// rollout. The rules for keys and token places are kept so existing content keeps working. Values
+// may be any text, since they're set as text or attribute values and never parsed as HTML; values
+// in links are limited to URL path segments.
 
 const TOKEN = /\{\{\s*([A-Za-z][\w.-]*)\s*\}\}/g;
 const KEY = /^[A-Za-z][\w.-]*$/;
-const VALUE = /^[\p{L}\p{M}\p{N} .,'-]{0,100}$/u;
-const SLUG = /^[A-Za-z0-9-]+$/;
+const SLUG = /^[A-Za-z0-9_-]+$/;
 const HAS_HOST = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
 const AFTER_HOST = /^(https?:)?\/\/[^/?#]+[/?#]/i;
 const URL_LIKE = /^(https?:\/\/|\/)(?:\{\{\s*[A-Za-z][\w.-]*\s*\}\}|\S)*$/i;
@@ -24,7 +25,7 @@ const DANGLING = /\{\{|\}\}/;
 const TEXT_ATTRS = { a: ['title'], img: ['alt', 'title'] };
 const LINK_ATTRS = { a: ['href'], img: ['src'] };
 const SPLIT_SCOPE = 'p, li, td, th, h1, h2, h3, h4, h5, h6, div';
-const SKIPPED_ELEMENTS = 'script, style, noscript, template, iframe, object, embed';
+const SKIPPED_ELEMENTS = 'script, style, noscript, template, iframe, object, embed, textarea, title';
 const DA_METADATA_SELECTOR = 'body > .da-metadata';
 
 const countTokens = (str) => [...str.matchAll(TOKEN)].length;
@@ -58,9 +59,6 @@ function rowError(line, key, value, duplicate) {
   }
   if (typeof value !== 'string') {
     return `${line} value for "${key}" must be text`;
-  }
-  if (!VALUE.test(value)) {
-    return `${line} value for "${key}" may only contain letters, digits, spaces and . , ' - (up to 100 characters)`;
   }
   return null;
 }
@@ -156,7 +154,7 @@ function createReplacer(values, errors) {
     if (SLUG.test(value)) {
       return value;
     }
-    errors.push(`{{${key}}} in a link may only contain A-Z, a-z, 0-9 and - (${location})`);
+    errors.push(`{{${key}}} in a link may only contain A-Z, a-z, 0-9, _ and - (${location})`);
     return match;
   });
 
