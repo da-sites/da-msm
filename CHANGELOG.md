@@ -1,3 +1,10 @@
+## [1.3.4](https://github.com/da-sites/da-msm/compare/v1.3.3...v1.3.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* allow any text in placeholder values and _ in link values ([#54](https://github.com/da-sites/da-msm/issues/54)) ([da434f0](https://github.com/da-sites/da-msm/commit/da434f0a49a4199444b73ef1e04732a9a6421fb9))
+
 ## [1.3.3](https://github.com/da-sites/da-msm/compare/v1.3.2...v1.3.3) (2026-12-19)
 
 
