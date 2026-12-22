@@ -441,9 +441,9 @@ manifest's `egressHosts`. Only `Accept`, `Accept-Language`, `Content-Type`, `If-
 `If-None-Match`, and `If-Modified-Since` are forwarded as request headers; any other header in the
 call fails with `400 header-not-allowed`, unless the manifest lists it in `egressHeaders`
 (names such as `Authorization`, `Cookie`, `User-Agent`, `X-Forwarded-*`, and `CF-*` are never
-allowed). It then adds the credentials with the manifest's auth profile (`api-key-header` or
-`token-exchange`) and forwards the call. The gateway does not follow redirects: a `3xx` goes
-back to the connector, which can send a new egress call to the `Location`. Locations whose first segment is reserved (`.da`)
+allowed). It then adds the credentials with the manifest's auth profile (`api-key-header`,
+`token-exchange`, or `oauth-client-credentials`) and forwards the call. The gateway does not
+follow redirects: a `3xx` goes back to the connector, which can send a new egress call to the `Location`. Locations whose first segment is reserved (`.da`)
 are rejected. Single-label and reserved
 host names (`localhost`, `.local`, `.internal`, and similar) are denied even when listed, and wildcards that cover a public suffix or a shared hosting domain
 (`*.com`, `*.co.uk`, `*.workers.dev`) are ignored. The
@@ -464,6 +464,14 @@ used for one call only. An expired token is refreshed with `refresh` when the ma
 parallel calls share one sign-in. When the vendor returns `401` for a cached token, the gateway signs
 in again and retries the call once. A `4xx` from `tokenUrl` returns `409 vendor-sign-in-required`.
 Other sign-in failures return `502 auth-failed`.
+
+The `oauth-client-credentials` profile uses the OAuth 2.0 client credentials grant (RFC 6749 §4.4).
+It reads the credentials named `clientId` and `clientSecret`; a missing one returns
+`409 secret-missing`. It posts the form `grant_type=client_credentials&client_id=…&client_secret=…`
+to `tokenUrl` (`client_secret_post`), which must be an egress host. It reads `access_token` and
+`expires_in` from the JSON response and sends the token as `Authorization: Bearer`. It ignores
+`refresh_token`: an expired token signs in again. Caching, the retry on `401`, and the sign-in
+errors work as for `token-exchange`.
 
 Every egress call, including denied and failed ones, writes one JSON audit record to the log with the
 fields known so far: `event`, `method`, `status`, `error`, `durationMs`, `org`, `site`, `configSite`,
