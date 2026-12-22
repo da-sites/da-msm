@@ -429,6 +429,17 @@ describe('content handler', () => {
       assert.equal((await response.json()).data.length, 2);
     });
 
+    it('fills in underscores and any text from the sheet', async () => {
+      const org = nextOrg();
+      const body = '<p>{{note}}</p><a href="/x/{{locale}}" title="{{note}}">x</a>';
+      content()
+        .get(`/${org}/sat/nl-nl/page`).reply(200, body, html)
+        .get(`/${org}/sat/nl-nl/placeholders.json`)
+        .reply(200, { data: [{ Key: 'locale', Text: 'en_US' }, { Key: 'note', Text: 'a/b "c" & <d>' }] });
+      const { response } = await run({ org, path: '/nl-nl/page', locales: nlNl });
+      assert.equal(await response.text(), '<p>a/b "c" &amp; &lt;d&gt;</p><a href="/x/en_US" title="a/b &quot;c&quot; &amp; <d>">x</a>');
+    });
+
     it('fails when a page uses a key without a value', async () => {
       const org = nextOrg();
       content()

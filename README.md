@@ -278,14 +278,12 @@ The site config is read with the caller's credentials for every GET, including i
 
 #### Placeholders
 
-The rules are the ones da-nx used when it filled in placeholders during rollout, so existing content keeps working.
-
 - The placeholder sheet has `key`/`value` columns (`Key`/`Text` also work). For a multi-sheet workbook, only the first sheet is read. Values come from the requested site only.
 - Sheets are read only for pages that contain placeholders. If the `placeholders` column is blank and the site has no default sheet, placeholders are left as they are. If the column names a sheet that doesn't exist, preview fails with `422`. A sheet that can't be read fails preview with `424` on both routes.
 - `{{country}}` and `{{ country }}` are the same. Keys start with a letter and may contain letters, digits, `_`, `.` and `-`.
-- Values may only contain letters and digits in any script, spaces, and `. , ' -`, up to 100 characters. A duplicate key, or a value that is empty, not text or uses other characters, fails only the pages that use that key, so the sheet can also hold other strings, such as UI labels with `/` or URLs. Spaces around a key are ignored, and rows whose key isn't a valid key are skipped. An incomplete (paginated) sheet fails every page that uses placeholders.
-- Placeholders are replaced in text (including metadata blocks), in `alt` and `title` on `<img>`, in `title` on `<a>`, in `href` on `<a>` and in `src` on `<img>`. Placeholders anywhere else are left unchanged, including other attributes, `<script>`, `<style>`, `<template>` and similar elements, and the `da-metadata` block.
-- In a link, and in text that looks like a link (starts with `/` or `http(s)://`), a placeholder must come after the start of the link and its host, for example `/shipping/{{countryCode}}/`, and its value may only contain `A-Z`, `a-z`, `0-9` and `-`. URL-encoded braces (`%7B%7BcountryCode%7D%7D`) in `href` and `src` count too.
+- A value can be any non-empty text. It is filled in as plain text, so a value such as `<b>x</b>` shows those characters rather than adding markup. A duplicate key, or a value that is empty or not text, fails only the pages that use that key. Spaces around a key are ignored, and rows whose key isn't a valid key are skipped. An incomplete (paginated) sheet fails every page that uses placeholders.
+- Placeholders are replaced in text (including metadata blocks), in `alt` and `title` on `<img>`, in `title` on `<a>`, in `href` on `<a>` and in `src` on `<img>`. Placeholders anywhere else are left unchanged, including other attributes, `<script>`, `<style>`, `<template>`, `<textarea>`, `<title>` and similar elements, and the `da-metadata` block.
+- In a link, and in text that looks like a link (starts with `/` or `http(s)://`), a placeholder must come after the start of the link and its host, for example `/shipping/{{countryCode}}/`, and its value may only contain `A-Z`, `a-z`, `0-9`, `_` and `-`. URL-encoded braces (`%7B%7BcountryCode%7D%7D`) in `href` and `src` count too.
 - JSON sheets get placeholders replaced in their string cells; keys, other types and `:` properties are kept.
 - A page that uses a key without a value, breaks a rule above, or has a placeholder split by formatting (`{{<strong>country</strong>}}`) fails preview with `422`, naming the problem and where it is.
 
