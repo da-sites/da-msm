@@ -77,6 +77,10 @@ async function create({ env }, { request }) {
   if (manifest.auth.profile === 'api-key-header' && /[\r\n\0]/.test(value)) {
     throw invalid('value is not a valid header value');
   }
+  if (manifest.auth.profile === 'basic' && manifest.auth.credentials[0].name === field
+    && value.includes(':')) {
+    throw invalid('a basic auth user may not contain a colon');
+  }
 
   let old;
   if (replaces !== undefined) {

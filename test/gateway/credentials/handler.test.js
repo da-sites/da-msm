@@ -13,8 +13,9 @@ import assert from 'node:assert/strict';
 import nock from 'nock';
 import worker from '../../../src/index.js';
 import {
-  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, env, execCtx, fakeKv, setup, teardown,
+  ADMIN_ORIGIN, AEM_ADMIN_ORIGIN, bundleManifest, env, execCtx, fakeKv, setup, teardown,
 } from '../../utils.js';
+import { MANIFESTS } from '../../../src/gateway/manifests/index.js';
 
 const PATH = '/.da/loc/config/translation.json';
 const CONNECTORS = {
@@ -173,6 +174,21 @@ describe('POST /gateway/credentials', () => {
       assert.ok(!text.includes(values[i]));
     });
     assert.equal(kv.puts.length, 0);
+  });
+
+  it('rejects a basic auth user with a colon, but not a password with one', async () => {
+    bundleManifest('sample', {
+      ...MANIFESTS['sample@1.0.0'],
+      auth: { profile: 'basic', credentials: [{ name: 'user' }, { name: 'password' }] },
+    });
+    const kv = fakeKv();
+    writable();
+    writable();
+    const user = await post({ ...BODY, field: 'user', value: 'a:b' }, kv);
+    await assertError(user, 400, 'invalid-request');
+    const password = await post({ ...BODY, field: 'password', value: 'a:b' }, kv);
+    assert.equal(password.status, 201);
+    assert.equal(kv.puts.length, 1);
   });
 
   it('rejects an oversized value, replaces, or an empty body', async () => {
